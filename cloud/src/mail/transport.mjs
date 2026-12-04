@@ -37,8 +37,8 @@ export function resendTransport({ apiKey, fetch = globalThis.fetch, timeoutMs = 
         const headers = { authorization: `Bearer ${apiKey}`, "content-type": "application/json", "user-agent": "imitor-cloud" };
         if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
         // Resend allows an account so many requests a second, and messages that go out together (a run's members,
-        // two runs completing at once) can pass it: a 429 is tried once more after the wait it names, at most a
-        // second, and only inside the same timeoutMs, so a send never takes longer than before.
+        // two runs completing at once) can pass it: a 429 is tried once more after the wait it names,
+        // and only inside the same timeoutMs, so a send never takes longer than before.
         const started = Date.now();
         let res;
         for (let attempt = 0; ; attempt++) {
@@ -50,8 +50,13 @@ export function resendTransport({ apiKey, fetch = globalThis.fetch, timeoutMs = 
             return { ok: false, error: clean(`could not reach Resend: ${error?.cause?.message || error?.message || error}`) };
           }
           if (res.status !== 429 || attempt > 0) break;
-          const asked = Number(res.headers.get("retry-after"));
-          const wait = Math.min(1000, asked > 0 ? asked * 1000 : 1000) + Math.floor(Math.random() * 250);
+          const header = res.headers.get("retry-after");
+          let delay = 1000;
+          if (header !== null) {
+            delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+            if (!Number.isFinite(delay)) break;
+          }
+          const wait = Math.max(0, delay) + Math.floor(Math.random() * 250);
           if (Date.now() - started + wait >= timeoutMs) break;
           await res.body?.cancel().catch(() => {});
           await sleep(wait);

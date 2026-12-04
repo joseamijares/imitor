@@ -67,6 +67,12 @@ test("resend: a 429 is tried once more after the wait it names, with the same id
   assert.equal(waits.length, 1);
   assert.ok(waits[0] >= 1000 && waits[0] < 1250, String(waits[0]));
 
+  const busy = fakeFetch(() => Response.json({}, { status: 429, headers: { "retry-after": "60" } }));
+  const overBudget = await resendTransport({ apiKey: KEY, fetch: busy.fetch, sleep }).send(message);
+  assert.equal(overBudget.status, 429);
+  assert.equal(busy.calls.length, 1);
+  assert.equal(waits.length, 1);
+
   // Still limited: one retry only, and the 429 is what the caller audits.
   const twice = fakeFetch(() => limited());
   assert.deepEqual(await resendTransport({ apiKey: KEY, fetch: twice.fetch, sleep }).send(message), { ok: false, status: 429, error: "Too many requests." });
