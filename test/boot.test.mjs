@@ -72,7 +72,7 @@ test("patchHtml: the boot loader loads the libraries it is given, then the app s
 });
 
 test("bootSources: CanvasKit comes from the app, next to its React Native Skia; missing, the error says what to install", () => {
-  const root = fakeApp();
+  const root = fs.realpathSync(fakeApp());
   const sources = bootSources(root, ["sqljs", "canvaskit"]);
   assert.deepEqual(Object.keys(sources), ["sql-wasm.js", "sql-wasm.wasm", "canvaskit.js", "canvaskit.wasm"]);
   assert.equal(sources["canvaskit.wasm"], path.join(root, "node_modules/canvaskit-wasm/bin/full/canvaskit.wasm"));
