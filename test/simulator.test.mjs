@@ -194,7 +194,7 @@ test("a driver startup failure preserves the previous screenshots", { skip: proc
   const bin = path.join(root, "bin");
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, "maestro"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 2; exit 0; fi\necho "driver failed to start" >&2\nexit 1\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, "xcrun"), '#!/bin/sh\nif [ "$2" = "list" ]; then echo \'{"devices":{"iOS-27":[{"name":"QA","udid":"qa","state":"Booted"}]}}\'; fi\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "xcrun"), '#!/bin/sh\nif [ "$2" = "list" ]; then echo \'{"devices":{"iOS-27":[{"name":"QA","udid":"qa","state":"Booted","deviceTypeIdentifier":"com.apple.CoreSimulator.SimDeviceType.iPhone-17"}]}}\'; fi\nexit 0\n', { mode: 0o755 });
   const originalPath = process.env.PATH;
   t.after(() => { process.env.PATH = originalPath; });
   process.env.PATH = bin + path.delimiter + originalPath;
@@ -206,6 +206,11 @@ test("a driver startup failure preserves the previous screenshots", { skip: proc
   assert.equal(fs.readFileSync(last, "utf8"), "prior capture");
 
   // A valid capture from another appearance must survive a driver crash, in either order.
+  // The QA simulator has a custom name, but its iPhone 17 captures are still 3x.
+  const header = Buffer.alloc(24);
+  header.writeUInt32BE(1206, 16);
+  header.writeUInt32BE(2622, 20);
+  fs.writeFileSync(path.join(bin, "capture.png"), header);
   const driver = path.join(bin, "maestro");
   fs.writeFileSync(driver, [
     "#!/bin/sh",
@@ -213,12 +218,14 @@ test("a driver startup failure preserves the previous screenshots", { skip: proc
     'for arg do flow="$arg"; done',
     'case "$flow" in *-light.yaml) echo "driver failed to start" >&2; exit 1;; esac',
     'debug="$5/takeScreenshot/screens"',
-    'mkdir -p "$debug" && dd if=/dev/zero of="$debug/home-home-qa-dark.png" bs=24 count=1 2>/dev/null',
+    'mkdir -p "$debug" && cp "${0%/*}/capture.png" "$debug/home-home-qa-dark.png"',
   ].join("\n"));
   for (const schemes of [["light", "dark"], ["dark", "light"]]) {
     const config = { ...loadConfig(root), schemes };
     const result = await shootIos(root, config, { bundleId: "qa.app", devices: ["QA"] });
     assert.equal(result.shots.length, 1);
+    const { width, height, scale } = result.shots[0];
+    assert.deepEqual({ width, height, scale }, { width: 402, height: 874, scale: 3 });
     assert.ok(fs.existsSync(path.join(root, "preview", result.shots[0].file)));
     assert.equal(result.problems.length, 1);
     assert.equal(result.problems[0].scheme, "light");
