@@ -271,6 +271,7 @@ async function captureIos(outDir, config, settings) {
   const shots = [];
   const problems = [];
   const videos = [];
+  let reachedApp = false;
   const devices = []; // the simulators this run used, in the shape config.devices has, for the run record
   try {
     fs.mkdirSync(stagedScreens);
@@ -346,9 +347,12 @@ async function captureIos(outDir, config, settings) {
             shots.push({ file, flow: flow.name, shot: step.shot, step: i + 1, device: name, platform: "ios", width: size.width, height: size.height, scale, scheme, route: null, stubs: [], state: null, seeded: false, clock: null, target: "ios-simulator" });
             lastGoodShot = file;
           });
+          if (!result.ok && !owner && !lastGoodShot) {
+            problems.push({ where, kind: "flow-failed", message: `Maestro could not capture "${where}": ${failureLine(result.out)}`, file: null, ...at, step: null, stepConfig: null, lastGoodShot: null, notReached: steps.filter((s) => s.shot).map((s) => s.shot) });
+            continue;
+          }
+          reachedApp = true;
           if (!result.ok) {
-            // Without a command trace or a completed shot there is no evidence that Maestro reached the app.
-            if (!owner && !lastGoodShot) throw new Error(`Maestro could not capture "${where}": ${failureLine(result.out)}`);
             const file = `screens/${flow.name}-FAILED-${name}-${scheme}.png`;
             run("xcrun", ["simctl", "io", device.udid, "screenshot", path.join(work, file)]);
             const message = (failed.error || failureLine(result.out)).split("\n")[0].slice(0, 300);
@@ -363,6 +367,8 @@ async function captureIos(outDir, config, settings) {
         }
       }
     }
+    // Preserve the prior report when no variant reached the app. Otherwise publish partial results and their failures together.
+    if (!reachedApp && problems.length) throw new Error(problems.map((p) => p.message).join("\n"));
     // Keep the last report readable if device discovery, installation or capture fails.
     if (fs.existsSync(liveScreens)) {
       fs.renameSync(liveScreens, previousScreens);

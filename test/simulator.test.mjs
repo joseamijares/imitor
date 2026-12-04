@@ -204,4 +204,25 @@ test("a driver startup failure preserves the previous screenshots", { skip: proc
   fs.writeFileSync(last, "prior capture");
   await assert.rejects(shootIos(root, loadConfig(root), { bundleId: "qa.app", devices: ["QA"] }), /could not capture.*driver failed to start/);
   assert.equal(fs.readFileSync(last, "utf8"), "prior capture");
+
+  // A valid capture from another appearance must survive a driver crash, in either order.
+  const driver = path.join(bin, "maestro");
+  fs.writeFileSync(driver, [
+    "#!/bin/sh",
+    'if [ "$1" = "--version" ]; then echo 2; exit 0; fi',
+    'for arg do flow="$arg"; done',
+    'case "$flow" in *-light.yaml) echo "driver failed to start" >&2; exit 1;; esac',
+    'debug="$5/takeScreenshot/screens"',
+    'mkdir -p "$debug" && dd if=/dev/zero of="$debug/home-home-qa-dark.png" bs=24 count=1 2>/dev/null',
+  ].join("\n"));
+  for (const schemes of [["light", "dark"], ["dark", "light"]]) {
+    const config = { ...loadConfig(root), schemes };
+    const result = await shootIos(root, config, { bundleId: "qa.app", devices: ["QA"] });
+    assert.equal(result.shots.length, 1);
+    assert.ok(fs.existsSync(path.join(root, "preview", result.shots[0].file)));
+    assert.equal(result.problems.length, 1);
+    assert.equal(result.problems[0].scheme, "light");
+    assert.equal(result.problems[0].step, null);
+    assert.deepEqual(result.problems[0].notReached, ["home"]);
+  }
 });
