@@ -10,7 +10,8 @@ import { publicStep, secretsUsed } from "./secrets.mjs";
 import { flowChain } from "./state.mjs";
 import { afterWhere } from "./shoot.mjs";
 
-export const IOS_RENDERER = "the native app in the iOS Simulator";
+import { IOS_RENDERER } from "./config.mjs";
+export { IOS_RENDERER };
 
 /** What a simulator still does not show. Much shorter than the web list: the app, its chrome and its fonts are real. */
 export const IOS_NOT_COVERED = [
@@ -128,13 +129,19 @@ export function iosSettings(root) {
 function run(cmd, args, { timeout = 120000, env = process.env, cwd = undefined } = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8", timeout, env, cwd, maxBuffer: 32 * 1024 * 1024 });
   if (r.error?.code === "ENOENT") throw new Error(cmd === "maestro" ? "Maestro is not installed. Install it: brew install mobile-dev-inc/tap/maestro (it needs Java 17 or newer)" : `${cmd} was not found. The iOS Simulator needs a Mac with Xcode installed.`);
-  return { ok: r.status === 0, out: `${r.stdout || ""}${r.stderr || ""}` };
+  const diagnostic = r.error?.code === "ETIMEDOUT" ? `${cmd} timed out after ${timeout} ms` : r.error?.message;
+  return { ok: r.status === 0, stdout: r.stdout || "", out: [r.stdout, r.stderr, diagnostic].filter(Boolean).join("\n") };
 }
 
 /** Find an available simulator by name (newest runtime first). Returns { udid, name, state } or throws with the names that exist. */
 export function findDevice(name, list = null) {
-  const data = list || JSON.parse(run("xcrun", ["simctl", "list", "devices", "available", "--json"]).out);
-  const runtimes = Object.keys(data.devices).filter((r) => /iOS/.test(r)).sort().reverse();
+  let data = list;
+  if (!data) {
+    const result = run("xcrun", ["simctl", "list", "devices", "available", "--json"]);
+    if (!result.ok) throw new Error(`could not list simulators: ${failureLine(result.out)}`);
+    data = JSON.parse(result.stdout);
+  }
+  const runtimes = Object.keys(data.devices).filter((r) => /iOS/.test(r)).sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
   for (const r of runtimes) {
     const hit = data.devices[r].find((d) => d.name === name);
     if (hit) return { udid: hit.udid, name: hit.name, state: hit.state };
@@ -151,7 +158,15 @@ export function firstFailed(debugDir) {
   const file = fs.existsSync(debugDir) ? fs.readdirSync(debugDir, { recursive: true }).map(String).find((f) => /(^|[\\/])commands[^\\/]*\.json$/.test(f)) : null;
   if (!file) return { at: null, error: null };
   // Maestro does not promise the file is in the order the commands ran: put it in that order by each command's start time.
-  const entries = JSON.parse(fs.readFileSync(path.join(debugDir, file), "utf8"))
+  let records;
+  try {
+    records = JSON.parse(fs.readFileSync(path.join(debugDir, file), "utf8"));
+  } catch (error) {
+    if (error instanceof SyntaxError) return { at: null, error: null };
+    throw error;
+  }
+  if (!Array.isArray(records)) return { at: null, error: null };
+  const entries = records
     .filter((e) => !e.command?.defineVariablesCommand && !e.command?.applyConfigurationCommand)
     .map((e, i) => ({ e, i }))
     .sort((x, y) => (x.e.metadata?.timestamp ?? 0) - (y.e.metadata?.timestamp ?? 0) || x.i - y.i)
@@ -195,9 +210,51 @@ export function ranConfig(config, devices) {
   return { ...config, devices, flows: config.flows.map(({ state, seed, clock, ...flow }) => flow) };
 }
 
-export async function shootIos(root, config, settings = iosSettings(root)) {
+/** Keep every output filename within the capture directory. Names may include spaces and Unicode. */
+export function validateCaptureNames(config) {
+  function check(name, kind) {
+    if (typeof name !== "string" || !name.trim() || name === "." || name === ".." || /[\/\\\x00-\x1f\x7f]/u.test(name)) {
+      throw new Error(`invalid iOS ${kind} name: use a nonempty filename without path separators or control characters`);
+    }
+  }
+  for (const flow of config.flows) {
+    check(flow.name, "flow");
+    for (const step of flow.steps || []) if (step.shot !== undefined) check(step.shot, "shot");
+  }
+  for (const scheme of config.schemes) {
+    if (scheme !== "light" && scheme !== "dark") throw new Error("iOS appearance must be light or dark");
+  }
+}
+
+export async function shootIos(root, config, settings = iosSettings(root), finish = (result) => result) {
   if (process.platform !== "darwin") throw new Error("--target ios needs macOS: the iOS Simulator runs only on a Mac. In CI, use a macOS runner.");
+  validateCaptureNames(config);
   const outDir = path.resolve(root, config.out);
+  fs.mkdirSync(outDir, { recursive: true });
+  // BSD lockf locks the inherited open directory descriptor. Closing it or exiting releases the lock.
+  const fd = fs.openSync(outDir, "r");
+  let legacyLock;
+  try {
+    const lock = spawnSync("/usr/bin/lockf", ["-s", "-t", "0", "3"], { stdio: ["ignore", "ignore", "ignore", fd] });
+    if (lock.status === 75) throw new Error(`an iOS run is already writing to ${outDir}`);
+    if (lock.status === 64 || lock.error?.code === "ENOENT") {
+      // Older macOS releases lack descriptor-mode lockf. shlock atomically claims a PID file and reclaims dead owners.
+      const file = path.join(outDir, ".imitor-ios.lock");
+      const claim = spawnSync("/usr/bin/shlock", ["-p", String(process.pid), "-f", file]);
+      if (claim.status !== 0) throw new Error(`could not acquire the iOS output lock in ${outDir}; check for another run and directory permissions`);
+      legacyLock = file;
+    } else if (lock.status !== 0) {
+      throw new Error(`could not lock iOS output directory ${outDir}: ${lock.error?.message || "lockf failed"}`);
+    }
+    const result = await captureIos(outDir, config, settings);
+    return await finish(result);
+  } finally {
+    fs.closeSync(fd);
+    if (legacyLock) fs.unlinkSync(legacyLock);
+  }
+}
+
+async function captureIos(outDir, config, settings) {
   const liveScreens = path.join(outDir, "screens");
   for (const flow of config.flows) {
     const names = secretsUsed([...flowChain(config, flow).before.map((b) => b.step), ...(flow.steps || [])]);
@@ -206,11 +263,10 @@ export async function shootIos(root, config, settings = iosSettings(root)) {
 
   const env = maestroEnv();
   checkMaestro(env);
-  fs.mkdirSync(outDir, { recursive: true });
   const work = fs.mkdtempSync(path.join(outDir, ".imitor-ios-"));
   const stagedScreens = path.join(work, "screens");
   const previousScreens = path.join(work, "previous-screens");
-  let published = false;
+  let movedPrevious = false;
   const shots = [];
   const problems = [];
   const videos = [];
@@ -269,15 +325,18 @@ export async function shootIos(root, config, settings = iosSettings(root)) {
           }
           const failed = result.ok ? { at: -1, error: null } : firstFailed(debugDir);
           const owner = failed.at >= 0 && failed.at !== null ? owners[failed.at] : null;
-          const failIndex = result.ok ? Infinity : owner ? (owner.pre ? 0 : owner.index) : steps.length;
+          const failIndex = result.ok ? Infinity : owner ? (owner.pre ? 0 : owner.index) : null;
           let lastGoodShot = null;
           steps.forEach((step, i) => {
             if (!step.shot) return;
             const file = `${rel(step.shot)}.png`;
             const full = path.join(work, file);
             // A shot counts when its step ran before the one that failed and its file is there.
-            if (i + 1 >= failIndex && !result.ok) return fs.rmSync(full, { force: true });
-            if (!fs.existsSync(full)) return;
+            if (failIndex !== null && i + 1 >= failIndex && !result.ok) return fs.rmSync(full, { force: true });
+            if (!fs.existsSync(full)) {
+              if (result.ok) throw new Error(`Maestro completed "${where}" without writing the requested screenshot "${step.shot}"`);
+              return;
+            }
             // Sizes are in points, as on the web: iPhones wider than 1080 pixels draw at 3x, everything else at 2x.
             const px = pngSize(full);
             const scale = /iphone/i.test(device.name) && Math.min(px.width, px.height) >= 1080 ? 3 : 2;
@@ -290,22 +349,38 @@ export async function shootIos(root, config, settings = iosSettings(root)) {
             const file = `screens/${flow.name}-FAILED-${name}-${scheme}.png`;
             run("xcrun", ["simctl", "io", device.udid, "screenshot", path.join(work, file)]);
             const message = (failed.error || failureLine(result.out)).split("\n")[0].slice(0, 300);
-            const index = failIndex === Infinity ? steps.length : failIndex;
-            const notReached = steps.slice(Math.max(0, index - 1)).filter((s) => s.shot).map((s) => s.shot);
+            const index = failIndex;
+            const notReached = index === null
+              ? steps.filter((step) => step.shot && !fs.existsSync(path.join(work, `${rel(step.shot)}.png`))).map((step) => step.shot)
+              : steps.slice(Math.max(0, index - 1)).filter((step) => step.shot).map((step) => step.shot);
             const shot = fs.existsSync(path.join(work, file)) ? file : null;
             if (owner?.pre) problems.push({ where, kind: "flow-failed", message: `${afterWhere(owner.pre, flow.name)}: ${message}`, error: message, file: shot, ...at, step: 0, stepConfig: publicStep(owner.pre.step), after: { flow: owner.pre.flow, step: owner.pre.index }, lastGoodShot, notReached });
-            else problems.push({ where, kind: "flow-failed", message, file: shot, ...at, step: index, stepConfig: publicStep(steps[index - 1] ?? null), lastGoodShot, notReached });
+            else problems.push({ where, kind: "flow-failed", message, file: shot, ...at, step: index, stepConfig: index ? publicStep(steps[index - 1] ?? null) : null, lastGoodShot, notReached });
           }
         }
       }
     }
     // Keep the last report readable if device discovery, installation or capture fails.
-    if (fs.existsSync(liveScreens)) fs.renameSync(liveScreens, previousScreens);
-    fs.renameSync(stagedScreens, liveScreens);
-    published = true;
+    if (fs.existsSync(liveScreens)) {
+      fs.renameSync(liveScreens, previousScreens);
+      movedPrevious = true;
+    }
+    try {
+      fs.renameSync(stagedScreens, liveScreens);
+    } catch (error) {
+      if (movedPrevious) {
+        try {
+          fs.renameSync(previousScreens, liveScreens);
+          movedPrevious = false;
+        } catch (restoreError) {
+          throw new AggregateError([error, restoreError], `could not publish screenshots or restore the prior set; recover it from ${previousScreens}`);
+        }
+      }
+      throw error;
+    }
+    movedPrevious = false;
   } finally {
-    if (!published && fs.existsSync(previousScreens)) fs.renameSync(previousScreens, liveScreens);
-    fs.rmSync(work, { recursive: true, force: true });
+    if (!movedPrevious) fs.rmSync(work, { recursive: true, force: true });
   }
   return { shots, problems, videos, devices, renderer: IOS_RENDERER, notCovered: IOS_NOT_COVERED };
 }

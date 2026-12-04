@@ -154,9 +154,8 @@ export async function main(args) {
     if (opts.target !== "ios") throw new Error(`--target must be web or ios, got "${opts.target}"`);
     if (command !== "shoot" && command !== "all" && !gate) throw new Error(`--target ios works with: imitor shoot, imitor gate`);
     const { ranConfig, shootIos } = await import("./simulator.mjs");
-    const result = await shootIos(root, config);
-    // The run is recorded against the simulators it used, without the web-only settings it did not apply.
-    return finish(result, ranConfig(config, result.devices));
+    // Keep the output lock through report creation and archival.
+    return shootIos(root, config, undefined, (result) => finish(result, ranConfig(config, result.devices)));
   }
   if (command === "build" || command === "all" || (gate && !opts.noBuild)) build(root, config, { quiet: gate && opts.json === true });
   if (command === "build") return;

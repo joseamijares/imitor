@@ -39,7 +39,7 @@ export function flowDetail(config, manifest) {
           // state and seeded: whether the shot shows invented data (a state label for the stand-ins, or a seed). secrets: the
           // environment variables its flow filled from, so it may show a real account.
           if (shot) return { index, name: step.shot, status: shot.stubs.length ? "stand-in" : "ok", shot: shot.file, route: shot.route, standIns: shot.stubs, state: shot.state ?? null, seeded: shot.seeded === true, secrets: Array.isArray(shot.secrets) ? shot.secrets : [] };
-          if (failure && !failedMarked && (failure.step == null || index >= failure.step)) {
+          if (failure && !failedMarked && (failure.step === undefined || (failure.step !== null && index >= failure.step))) {
             failedMarked = true;
             // The failure screenshot is taken after the flow's fills, so it may show what the secrets signed in to.
             return { index, name: step.shot, status: "failed", shot: failure.file || null, route: null, standIns: [], secrets: flowSecrets(config, flow) };
@@ -98,7 +98,7 @@ export function runProblems(loaded, previous, prefix = "/files/") {
     out.push({
       id: problemId(run.id, p.kind, flow, device, scheme, p.message),
       kind: p.kind,
-      title: failed ? (p.step ? `${flow} failed at step ${p.step}` : `${flow} failed before its first step`) : p.kind === "dialog" ? `Dialog in ${flow}${p.step ? ` at step ${p.step}` : ""}` : p.kind === "seed-failed" ? `Seed problem in ${flow}` : `Page error in ${flow}`,
+      title: failed ? (p.step ? `${flow} failed at step ${p.step}` : p.step === null ? `${flow} failed at an unknown step` : `${flow} failed before its first step`) : p.kind === "dialog" ? `Dialog in ${flow}${p.step ? ` at step ${p.step}` : ""}` : p.kind === "seed-failed" ? `Seed problem in ${flow}` : `Page error in ${flow}`,
       run: ref,
       device,
       scheme,

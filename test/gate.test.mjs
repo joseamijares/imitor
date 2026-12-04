@@ -135,3 +135,12 @@ test("a flow that failed inside a flow it runs after says which flow and step, n
   assert.ok(!/step 0/.test(text));
   assert.match(formatMarkdown(v), /\| step 2 of "welcome" \(which it runs after\) \| tapping "Continue" \|/);
 });
+
+
+test("native gate names the renderer and keeps an unreported failure step unknown", () => {
+  const verdict = evaluate({ ...clean, renderer: "the native app in the iOS Simulator", problems: [{ kind: "flow-failed", step: null, message: "Driver stopped" }] });
+  assert.equal(verdict.target, "ios");
+  assert.match(formatText(verdict), /running the flow \(step unknown\)/);
+  assert.match(formatText(verdict), /native app in the iOS Simulator/);
+  assert.match(formatMarkdown(verdict), /native app in the iOS Simulator/);
+});

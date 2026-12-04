@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { loadConfig } from "../src/config.mjs";
 import { writeReport } from "../src/report.mjs";
-import { deepLink, failureLine, findDevice, firstFailed, IOS_NOT_COVERED, IOS_RENDERER, iosSettings, maestroEnv, maestroFlow, pause, pngSize, ranConfig, selector, shootIos, stepCommands } from "../src/simulator.mjs";
+import { deepLink, failureLine, findDevice, firstFailed, IOS_NOT_COVERED, IOS_RENDERER, iosSettings, maestroEnv, maestroFlow, pause, pngSize, ranConfig, selector, shootIos, stepCommands, validateCaptureNames } from "../src/simulator.mjs";
 
 function project(config, files = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "imitor-sim-"));
@@ -178,4 +178,12 @@ test("report: a simulator run names its renderer, its own limits and its videos;
   assert.equal(web.renderer, "react-native-web in headless Chromium");
   assert.equal(web.videos, undefined);
   assert.match(fs.readFileSync(path.join(root, config.out, "index.html"), "utf8"), /rendered on web, not on a phone/);
+});
+
+test("native capture names stay in the output directory and support human-readable labels", () => {
+  const config = { flows: [{ name: "A native flow", steps: [{ shot: "Pantalla inicial" }] }], schemes: ["light", "dark"] };
+  validateCaptureNames(config);
+  assert.throws(() => validateCaptureNames({ ...config, flows: [{ name: "two/levels", steps: [] }] }), /flow name/);
+  assert.throws(() => validateCaptureNames({ ...config, flows: [{ name: "home", steps: [{ shot: "two/levels" }] }] }), /shot name/);
+  assert.throws(() => validateCaptureNames({ ...config, schemes: ["blue"] }), /appearance/);
 });
