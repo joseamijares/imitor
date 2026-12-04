@@ -43,6 +43,7 @@ export function resendTransport({ apiKey, fetch = globalThis.fetch, timeoutMs = 
         let res;
         for (let attempt = 0; ; attempt++) {
           const left = timeoutMs - (Date.now() - started);
+          if (attempt && left <= 0) break;
           try {
             res = await fetch(RESEND_URL, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(Math.max(1, left)) });
           } catch (error) {

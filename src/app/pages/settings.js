@@ -266,13 +266,19 @@ async function mountCloud(ctx, main) {
   account.addEventListener("click", async (e) => {
     const retry = e.target.closest("[data-run-mail-retry]");
     if (!retry) return;
+    const hadFocus = document.activeElement === retry;
     retry.disabled = true;
     const mail = await readMail();
     if (!ctx.isCurrent()) return;
     const row = retry.closest("[data-run-mail-row]");
     if (!row) return;
     const next = String(mailRow(mail));
+    const restoreFocus = hadFocus && (document.activeElement === retry || document.activeElement === document.body);
     if (next) row.outerHTML = next; else row.remove();
+    if (restoreFocus) {
+      const control = account.querySelector("[data-run-mail-retry], [data-run-mail]") || account.querySelector("form button");
+      control?.focus();
+    }
   });
   account.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-run-mail]");
