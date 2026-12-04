@@ -144,7 +144,7 @@ export function findDevice(name, list = null) {
   const runtimes = Object.keys(data.devices).filter((r) => /iOS/.test(r)).sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
   for (const r of runtimes) {
     const hit = data.devices[r].find((d) => d.name === name);
-    if (hit) return { udid: hit.udid, name: hit.name, state: hit.state };
+    if (hit) return hit;
   }
   const names = [...new Set(runtimes.flatMap((r) => data.devices[r].map((d) => d.name)))];
   throw new Error(`no simulator named "${name}". Available: ${names.join(", ") || "none (install an iOS runtime in Xcode)"}`);
@@ -341,7 +341,7 @@ async function captureIos(outDir, config, settings) {
             }
             // Sizes are in points, as on the web: iPhones wider than 1080 pixels draw at 3x, everything else at 2x.
             const px = pngSize(full);
-            const scale = /iphone/i.test(device.name) && Math.min(px.width, px.height) >= 1080 ? 3 : 2;
+            const scale = /iphone/i.test(device.deviceTypeIdentifier || device.name) && Math.min(px.width, px.height) >= 1080 ? 3 : 2;
             const size = { width: Math.round(px.width / scale), height: Math.round(px.height / scale) };
             Object.assign(devices.at(-1), { ...size, scale });
             shots.push({ file, flow: flow.name, shot: step.shot, step: i + 1, device: name, platform: "ios", width: size.width, height: size.height, scale, scheme, route: null, stubs: [], state: null, seeded: false, clock: null, target: "ios-simulator" });
