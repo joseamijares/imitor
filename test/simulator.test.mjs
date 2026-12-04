@@ -187,3 +187,21 @@ test("native capture names stay in the output directory and support human-readab
   assert.throws(() => validateCaptureNames({ ...config, flows: [{ name: "home", steps: [{ shot: "two/levels" }] }] }), /shot name/);
   assert.throws(() => validateCaptureNames({ ...config, schemes: ["blue"] }), /appearance/);
 });
+
+test("a driver startup failure preserves the previous screenshots", { skip: process.platform !== "darwin" }, async (t) => {
+  const root = project({ out: "preview", schemes: ["light"], flows: [{ name: "home", steps: [{ shot: "home" }] }] });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "maestro"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 2; exit 0; fi\necho "driver failed to start" >&2\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "xcrun"), '#!/bin/sh\nif [ "$2" = "list" ]; then echo \'{"devices":{"iOS-27":[{"name":"QA","udid":"qa","state":"Booted"}]}}\'; fi\nexit 0\n', { mode: 0o755 });
+  const originalPath = process.env.PATH;
+  t.after(() => { process.env.PATH = originalPath; });
+  process.env.PATH = bin + path.delimiter + originalPath;
+  const screens = path.join(root, "preview", "screens");
+  fs.mkdirSync(screens, { recursive: true });
+  const last = path.join(screens, "prior.png");
+  fs.writeFileSync(last, "prior capture");
+  await assert.rejects(shootIos(root, loadConfig(root), { bundleId: "qa.app", devices: ["QA"] }), /could not capture.*driver failed to start/);
+  assert.equal(fs.readFileSync(last, "utf8"), "prior capture");
+});
