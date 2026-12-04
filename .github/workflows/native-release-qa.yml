@@ -1,0 +1,71 @@
+name: Standalone Expo release verification
+on:
+  push:
+    branches: [codex/imitor-native-release-qa]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 55
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      MAESTRO_CLI_NO_ANALYTICS: "1"
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Select simulator and install Maestro
+        run: |
+          xcodebuild -version
+          mkdir -p "$RUNNER_TEMP/imitor-tools"
+          curl --fail --location --retry 2 https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.13.0/maestro.zip -o "$RUNNER_TEMP/imitor-tools/maestro.zip"
+          cd "$RUNNER_TEMP/imitor-tools"
+          echo "ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff  maestro.zip" | shasum -a 256 -c -
+          unzip -q maestro.zip
+          echo "$RUNNER_TEMP/imitor-tools/maestro/bin" >> "$GITHUB_PATH"
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/sims.json"
+          cd "$GITHUB_WORKSPACE/qa-native"
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          devices = json.loads((Path(os.environ['RUNNER_TEMP']) / 'sims.json').read_text())['devices']
+          runtimes = sorted((r for r in devices if '.iOS-' in r), key=lambda r: tuple(map(int,re.findall(r'\d+',r))), reverse=True)
+          device = next(d for r in runtimes for d in devices[r] if d['name'].startswith('iPhone') and d['isAvailable'])
+          print('QA simulator', device['name'], flush=True)
+          subprocess.run(['xcrun','simctl','boot',device['udid']],check=device['state'] != 'Booted')
+          config = {'out':'preview','schemes':['light'],'simulator':{'ios':{'bundleId':'dev.imitor.nativeqa','app':str(Path(os.environ['RUNNER_TEMP']) / 'imitor-dd/Build/Products/Release-iphonesimulator/ImitorQA.app'),'devices':[device['name']]}},'flows':[{'name':'native-libraries','steps':[{'waitFor':'SQLite result 42'},{'shot':'database-and-circle'}]}]}
+          Path('imitor.config.json').write_text(json.dumps(config))
+          PY
+      - name: Build an installed standalone Expo app
+        working-directory: qa-native
+        run: |
+          npm install --no-audit --no-fund
+          npx expo prebuild --no-install --platform ios
+          pod install --project-directory=ios > "$RUNNER_TEMP/pods.log" || { tail -80 "$RUNNER_TEMP/pods.log"; exit 1; }
+          set -o pipefail
+          xcodebuild -workspace ios/ImitorQA.xcworkspace -scheme ImitorQA -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/imitor-dd" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || { tail -100 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+      - name: Drive the native app with the Imitor CLI
+        working-directory: qa-native
+        run: |
+          node ../bin/imitor.mjs gate --target ios
+          node -e 'const assert=require("node:assert/strict"), m=require("./preview/manifest.json"); assert.equal(m.shots.length,1); assert.equal(m.problems.length,0); assert.equal(m.shots[0].target,"ios-simulator"); assert.ok(require("node:fs").statSync("preview/"+m.shots[0].file).size>1000); console.log(m.renderer,m.shots[0].file)'
+      - name: Save the native screenshot and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-expo-evidence
+          path: |
+            qa-native/preview/index.html
+            qa-native/preview/manifest.json
+            qa-native/preview/screens
+          if-no-files-found: ignore
+          retention-days: 7
