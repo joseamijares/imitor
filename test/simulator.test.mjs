@@ -47,7 +47,7 @@ test("deepLink: a route becomes a link under the app's scheme, and says what to 
 
 test("stepCommands: each kind of step", () => {
   assert.deepEqual(stepCommands({ tap: "Continue" }), [{ tapOn: "Continue" }]);
-  assert.deepEqual(stepCommands({ fill: { placeholder: "Your name", value: "Ada" } }), [{ tapOn: { text: "Your name" } }, { eraseText: 200 }, { inputText: "Ada" }]);
+  assert.deepEqual(stepCommands({ fill: { placeholder: "Your name", value: "Ada" } }), [{ tapOn: { text: "Your name" } }, { eraseText: 100 }, { eraseText: 100 }, { inputText: "Ada" }]);
   assert.deepEqual(stepCommands({ goto: "/today" }, { scheme: "fernwood" }), [{ openLink: "fernwood://today" }]);
   assert.deepEqual(stepCommands({ wait: 500 }), [pause(500)]);
   assert.deepEqual(stepCommands({ waitFor: { testId: "list" } }), [{ extendedWaitUntil: { visible: { id: "list" }, timeout: 15000 } }]);

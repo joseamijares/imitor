@@ -5,7 +5,6 @@
 // the report, the run store, the gate and `imitor push` take it unchanged. macOS only: the iOS Simulator runs nowhere else.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { publicStep, secretsUsed } from "./secrets.mjs";
 import { flowChain } from "./state.mjs";
@@ -57,7 +56,8 @@ export function stepCommands(step, { scheme = null, shotPath = () => null, settl
   if (step.tap !== undefined) return [{ tapOn: selector(step.tap) }];
   if (step.fill) {
     if (step.fill.value !== null && typeof step.fill.value === "object") throw new Error("a fill from a secret cannot run on a simulator yet: its screenshots and video are not masked");
-    return [{ tapOn: selector(step.fill) }, { eraseText: 200 }, { inputText: String(step.fill.value) }];
+    // Maestro accepts up to 100 backspaces per command. The iOS fill clears up to 200.
+    return [{ tapOn: selector(step.fill) }, { eraseText: 100 }, { eraseText: 100 }, { inputText: String(step.fill.value) }];
   }
   if (step.goto) return [{ openLink: deepLink(scheme, step.goto) }];
   if (step.wait) return [pause(step.wait)];
@@ -198,7 +198,7 @@ export function ranConfig(config, devices) {
 export async function shootIos(root, config, settings = iosSettings(root)) {
   if (process.platform !== "darwin") throw new Error("--target ios needs macOS: the iOS Simulator runs only on a Mac. In CI, use a macOS runner.");
   const outDir = path.resolve(root, config.out);
-  const shotDir = path.join(outDir, "screens");
+  const liveScreens = path.join(outDir, "screens");
   for (const flow of config.flows) {
     const names = secretsUsed([...flowChain(config, flow).before.map((b) => b.step), ...(flow.steps || [])]);
     if (names.length) throw new Error(`flow "${flow.name}" fills from a secret (${names.join(", ")}). That cannot run on a simulator yet: its screenshots and video are not masked.`);
@@ -206,15 +206,17 @@ export async function shootIos(root, config, settings = iosSettings(root)) {
 
   const env = maestroEnv();
   checkMaestro(env);
-  // Only now replace the previous run's screens: a run refused above leaves the last report's files in place.
-  fs.rmSync(shotDir, { recursive: true, force: true });
-  fs.mkdirSync(shotDir, { recursive: true });
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), "imitor-ios-"));
+  fs.mkdirSync(outDir, { recursive: true });
+  const work = fs.mkdtempSync(path.join(outDir, ".imitor-ios-"));
+  const stagedScreens = path.join(work, "screens");
+  const previousScreens = path.join(work, "previous-screens");
+  let published = false;
   const shots = [];
   const problems = [];
   const videos = [];
   const devices = []; // the simulators this run used, in the shape config.devices has, for the run record
   try {
+    fs.mkdirSync(stagedScreens);
     for (const deviceName of settings.devices) {
       const device = findDevice(deviceName);
       const name = slug(device.name);
@@ -246,7 +248,7 @@ export async function shootIos(root, config, settings = iosSettings(root)) {
 
           let recorder = null;
           const videoFile = `screens/${id}.mp4`;
-          if (settings.video) recorder = spawn("xcrun", ["simctl", "io", device.udid, "recordVideo", "--force", path.join(outDir, videoFile)], { stdio: "ignore" });
+          if (settings.video) recorder = spawn("xcrun", ["simctl", "io", device.udid, "recordVideo", "--force", path.join(work, videoFile)], { stdio: "ignore" });
           const result = run("maestro", ["--udid", device.udid, "test", "--debug-output", debugDir, "--flatten-debug-output", flowFile], { timeout: 900000, env });
           if (recorder) {
             // simctl finishes the file on SIGINT.
@@ -255,7 +257,7 @@ export async function shootIos(root, config, settings = iosSettings(root)) {
               recorder.kill("SIGINT");
               setTimeout(done, 10000);
             });
-            if (fs.existsSync(path.join(outDir, videoFile))) videos.push({ file: videoFile, ...at });
+            if (fs.existsSync(path.join(work, videoFile))) videos.push({ file: videoFile, ...at });
           }
 
           // Maestro keeps screenshots inside its debug folder (<flow>/takeScreenshot/<path>.png): move them into the run.
@@ -263,7 +265,7 @@ export async function shootIos(root, config, settings = iosSettings(root)) {
           for (const step of steps.filter((st) => st.shot)) {
             const tail = path.join("takeScreenshot", `${rel(step.shot)}.png`);
             const hit = written.find((f) => f.endsWith(tail));
-            if (hit) fs.copyFileSync(path.join(debugDir, hit), path.join(outDir, `${rel(step.shot)}.png`));
+            if (hit) fs.copyFileSync(path.join(debugDir, hit), path.join(work, `${rel(step.shot)}.png`));
           }
           const failed = result.ok ? { at: -1, error: null } : firstFailed(debugDir);
           const owner = failed.at >= 0 && failed.at !== null ? owners[failed.at] : null;
@@ -272,7 +274,7 @@ export async function shootIos(root, config, settings = iosSettings(root)) {
           steps.forEach((step, i) => {
             if (!step.shot) return;
             const file = `${rel(step.shot)}.png`;
-            const full = path.join(outDir, file);
+            const full = path.join(work, file);
             // A shot counts when its step ran before the one that failed and its file is there.
             if (i + 1 >= failIndex && !result.ok) return fs.rmSync(full, { force: true });
             if (!fs.existsSync(full)) return;
@@ -286,18 +288,23 @@ export async function shootIos(root, config, settings = iosSettings(root)) {
           });
           if (!result.ok) {
             const file = `screens/${flow.name}-FAILED-${name}-${scheme}.png`;
-            run("xcrun", ["simctl", "io", device.udid, "screenshot", path.join(outDir, file)]);
+            run("xcrun", ["simctl", "io", device.udid, "screenshot", path.join(work, file)]);
             const message = (failed.error || failureLine(result.out)).split("\n")[0].slice(0, 300);
             const index = failIndex === Infinity ? steps.length : failIndex;
             const notReached = steps.slice(Math.max(0, index - 1)).filter((s) => s.shot).map((s) => s.shot);
-            const shot = fs.existsSync(path.join(outDir, file)) ? file : null;
+            const shot = fs.existsSync(path.join(work, file)) ? file : null;
             if (owner?.pre) problems.push({ where, kind: "flow-failed", message: `${afterWhere(owner.pre, flow.name)}: ${message}`, error: message, file: shot, ...at, step: 0, stepConfig: publicStep(owner.pre.step), after: { flow: owner.pre.flow, step: owner.pre.index }, lastGoodShot, notReached });
             else problems.push({ where, kind: "flow-failed", message, file: shot, ...at, step: index, stepConfig: publicStep(steps[index - 1] ?? null), lastGoodShot, notReached });
           }
         }
       }
     }
+    // Keep the last report readable if device discovery, installation or capture fails.
+    if (fs.existsSync(liveScreens)) fs.renameSync(liveScreens, previousScreens);
+    fs.renameSync(stagedScreens, liveScreens);
+    published = true;
   } finally {
+    if (!published && fs.existsSync(previousScreens)) fs.renameSync(previousScreens, liveScreens);
     fs.rmSync(work, { recursive: true, force: true });
   }
   return { shots, problems, videos, devices, renderer: IOS_RENDERER, notCovered: IOS_NOT_COVERED };
