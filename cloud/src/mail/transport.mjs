@@ -18,11 +18,11 @@ export function messageHeaders(headers) {
 }
 
 /**
- * opts: { apiKey, fetch, timeoutMs }. send({ from, to, replyTo, subject, text, html, idempotencyKey, tags, headers }) ->
+ * opts: { apiKey, fetch, timeoutMs, sleep }. send({ from, to, replyTo, subject, text, html, idempotencyKey, tags, headers }) ->
  * { ok: true, id } or { ok: false, status?, error }. tags: [{ name, value }] or { name: value }. headers: { name:
  * value }, extra headers of the message (List-Unsubscribe), not of the request.
  */
-export function resendTransport({ apiKey, fetch = globalThis.fetch, timeoutMs = 5000 }) {
+export function resendTransport({ apiKey, fetch = globalThis.fetch, timeoutMs = 5000, sleep = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   if (!apiKey) throw new Error("Resend needs an API key");
   // An error message is logged and audited; whatever it says, the key is never part of it.
   const clean = (message) => String(message).split(apiKey).join("[key]");
@@ -36,12 +36,25 @@ export function resendTransport({ apiKey, fetch = globalThis.fetch, timeoutMs = 
         if (added) body.headers = added;
         const headers = { authorization: `Bearer ${apiKey}`, "content-type": "application/json", "user-agent": "imitor-cloud" };
         if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+        // Resend allows an account so many requests a second, and messages that go out together (a run's members,
+        // two runs completing at once) can pass it: a 429 is tried once more after the wait it names, at most a
+        // second, and only inside the same timeoutMs, so a send never takes longer than before.
+        const started = Date.now();
         let res;
-        try {
-          res = await fetch(RESEND_URL, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
-        } catch (error) {
-          if (error?.name === "TimeoutError" || error?.name === "AbortError") return { ok: false, error: `Resend did not answer within ${timeoutMs} ms` };
-          return { ok: false, error: clean(`could not reach Resend: ${error?.cause?.message || error?.message || error}`) };
+        for (let attempt = 0; ; attempt++) {
+          const left = timeoutMs - (Date.now() - started);
+          try {
+            res = await fetch(RESEND_URL, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(Math.max(1, left)) });
+          } catch (error) {
+            if (error?.name === "TimeoutError" || error?.name === "AbortError") return { ok: false, error: `Resend did not answer within ${timeoutMs} ms` };
+            return { ok: false, error: clean(`could not reach Resend: ${error?.cause?.message || error?.message || error}`) };
+          }
+          if (res.status !== 429 || attempt > 0) break;
+          const asked = Number(res.headers.get("retry-after"));
+          const wait = Math.min(1000, asked > 0 ? asked * 1000 : 1000) + Math.floor(Math.random() * 250);
+          if (Date.now() - started + wait >= timeoutMs) break;
+          await res.body?.cancel().catch(() => {});
+          await sleep(wait);
         }
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return { ok: false, status: res.status, error: clean(typeof data?.message === "string" && data.message ? data.message : `Resend answered ${res.status}`) };

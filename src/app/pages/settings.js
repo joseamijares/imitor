@@ -248,16 +248,32 @@ async function mountCloud(ctx, main) {
   const box = main.querySelector("[data-keys]");
   const account = main.querySelector("[data-account]");
 
-  // The email switch only when this server could email you; a server too old to answer just has no switch.
-  Promise.all([cloud.me(), cloud.notifications().catch(() => null)]).then(([me, mail]) => {
+  // The email switch only when this server could email you; a server too old to answer (404) just has no switch. Any
+  // other failure to read the setting is said, with a way to try again, rather than hiding the switch.
+  const readMail = () => cloud.notifications().catch((error) => (error?.status === 404 ? null : { error }));
+  const mailRow = (mail) => mail?.error
+    ? html`<div class="set-row" data-run-mail-row><div class="set-label"><span>Email me when a run has problems</span><span class="set-sub" role="alert">Couldn’t load this setting: ${mail.error.message || String(mail.error)}</span></div><div class="set-value"><button type="button" class="btn btn-secondary" data-run-mail-retry>Retry</button></div></div>`
+    : mail?.available ? html`<div class="set-row" data-run-mail-row><div class="set-label"><span>Email me when a run has problems</span><span class="set-sub">As soon as a run with problems is uploaded to this project. Each project has its own setting.</span></div><div class="set-value">${switchEl(mail.runProblems, "Email me when a run has problems", "data-run-mail")}</div></div>` : "";
+  Promise.all([cloud.me(), readMail()]).then(([me, mail]) => {
     if (!ctx.isCurrent()) return;
     account.innerHTML = String(html`<div class="set-row"><div class="set-label"><span>Signed in as</span>${me.user.name && me.user.name !== me.user.email ? html`<span class="set-sub">${me.user.name}</span>` : ""}</div><div class="set-value"><span class="mono t2">${me.user.email}</span></div></div>
       <div class="set-row"><div class="set-label"><span>Your role</span><span class="set-sub">Owners make keys and add people</span></div><div class="set-value">${pill(me.project.role === "owner" ? "Owner" : "Member")}</div></div>
-      ${mail?.available ? html`<div class="set-row"><div class="set-label"><span>Email me when a run has problems</span><span class="set-sub">As soon as a run with problems is uploaded to this project. Each project has its own setting.</span></div><div class="set-value">${switchEl(mail.runProblems, "Email me when a run has problems", "data-run-mail")}</div></div>` : ""}
+      ${mailRow(mail)}
       <div class="set-row"><div class="set-label"><span>Sign out</span><span class="set-sub">Everywhere ends your sessions in every browser</span></div>
         <div class="set-value"><form method="post" action="${CLOUD_PAGES.signOut}"><button type="submit" class="btn btn-secondary">Sign out</button></form><form method="post" action="${CLOUD_PAGES.signOutEverywhere}"><button type="submit" class="btn btn-secondary">Sign out everywhere</button></form></div></div>
       <div class="set-row"><div class="set-label"><span>Projects</span><span class="set-sub">Every project you are a member of</span></div><div class="set-value"><a class="btn btn-secondary" href="${CLOUD_PAGES.projects}">All projects</a></div></div>`);
   }, (e) => { if (ctx.isCurrent()) account.innerHTML = String(errorState("the account", e)); });
+  account.addEventListener("click", async (e) => {
+    const retry = e.target.closest("[data-run-mail-retry]");
+    if (!retry) return;
+    retry.disabled = true;
+    const mail = await readMail();
+    if (!ctx.isCurrent()) return;
+    const row = retry.closest("[data-run-mail-row]");
+    if (!row) return;
+    const next = String(mailRow(mail));
+    if (next) row.outerHTML = next; else row.remove();
+  });
   account.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-run-mail]");
     if (!b) return;

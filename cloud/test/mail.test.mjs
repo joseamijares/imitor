@@ -55,6 +55,29 @@ test("resend: one POST with the key, JSON, the idempotency key and the message; 
   assert.throws(() => resendTransport({}), /needs an API key/);
 });
 
+test("resend: a 429 is tried once more after the wait it names, with the same idempotency key; a second 429 comes back", async () => {
+  const waits = [];
+  const sleep = async (ms) => { waits.push(ms); };
+  const limited = () => Response.json({ name: "rate_limit_exceeded", message: "Too many requests." }, { status: 429, headers: { "retry-after": "1" } });
+  const once = fakeFetch((call) => (once.calls.length === 1 ? limited() : Response.json({ id: "em_retry" })));
+  assert.deepEqual(await resendTransport({ apiKey: KEY, fetch: once.fetch, sleep }).send(message), { ok: true, id: "em_retry" });
+  assert.equal(once.calls.length, 2);
+  assert.equal(once.calls[1].init.headers["Idempotency-Key"], "invite/p1/u2");
+  assert.deepEqual(once.calls[1].body, once.calls[0].body);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] >= 1000 && waits[0] < 1250, String(waits[0]));
+
+  // Still limited: one retry only, and the 429 is what the caller audits.
+  const twice = fakeFetch(() => limited());
+  assert.deepEqual(await resendTransport({ apiKey: KEY, fetch: twice.fetch, sleep }).send(message), { ok: false, status: 429, error: "Too many requests." });
+  assert.equal(twice.calls.length, 2);
+
+  // No time left for the wait: no retry, so a send never outlasts timeoutMs.
+  const short = fakeFetch(() => limited());
+  assert.equal((await resendTransport({ apiKey: KEY, fetch: short.fetch, sleep, timeoutMs: 500 }).send(message)).status, 429);
+  assert.equal(short.calls.length, 1);
+});
+
 test("resend: a refusal comes back as ok:false with its status and message, never thrown", async () => {
   const refused = resendTransport({ apiKey: KEY, fetch: fakeFetch(() => Response.json({ name: "validation_error", message: "The from address is not verified." }, { status: 422 })).fetch });
   assert.deepEqual(await refused.send(message), { ok: false, status: 422, error: "The from address is not verified." });
