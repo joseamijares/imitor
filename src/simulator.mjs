@@ -241,6 +241,7 @@ export async function shootIos(root, config, settings = iosSettings(root), finis
       // Older macOS releases lack descriptor-mode lockf. shlock atomically claims a PID file and reclaims dead owners.
       const file = path.join(outDir, ".imitor-ios.lock");
       const claim = spawnSync("/usr/bin/shlock", ["-p", String(process.pid), "-f", file]);
+      if (claim.error) throw claim.error;
       if (claim.status !== 0) throw new Error(`could not acquire the iOS output lock in ${outDir}; check for another run and directory permissions`);
       legacyLock = file;
     } else if (lock.status !== 0) {
@@ -250,7 +251,7 @@ export async function shootIos(root, config, settings = iosSettings(root), finis
     return await finish(result);
   } finally {
     fs.closeSync(fd);
-    if (legacyLock) fs.unlinkSync(legacyLock);
+    if (legacyLock) fs.rmSync(legacyLock, { force: true });
   }
 }
 
@@ -346,6 +347,8 @@ async function captureIos(outDir, config, settings) {
             lastGoodShot = file;
           });
           if (!result.ok) {
+            // Without a command trace or a completed shot there is no evidence that Maestro reached the app.
+            if (!owner && !lastGoodShot) throw new Error(`Maestro could not capture "${where}": ${failureLine(result.out)}`);
             const file = `screens/${flow.name}-FAILED-${name}-${scheme}.png`;
             run("xcrun", ["simctl", "io", device.udid, "screenshot", path.join(work, file)]);
             const message = (failed.error || failureLine(result.out)).split("\n")[0].slice(0, 300);
