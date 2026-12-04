@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { checkSecrets } from "./secrets.mjs";
 
+export const IOS_RENDERER = "the native app in the iOS Simulator";
+
 export const DEVICES = {
   "iphone-16": { width: 393, height: 852, scale: 2, platform: "ios" },
   "iphone-se": { width: 375, height: 667, scale: 2, platform: "ios" },

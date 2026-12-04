@@ -1,6 +1,7 @@
 // The pre-build gate: decide from a run's manifest whether a paid native build should go ahead,
 // and say why in the forms a CI system reads (a text summary, a Markdown job summary, outputs, annotations).
 import fs from "node:fs";
+import { IOS_RENDERER } from "./config.mjs";
 import { publicStep } from "./secrets.mjs";
 
 export const FAIL_ON = ["flows", "errors", "stand-ins"];
@@ -37,7 +38,7 @@ export function evaluate(manifest, { failOn = "flows" } = {}) {
     where: p.flow ? `${p.flow} on ${p.device}, ${p.scheme}` : p.where,
     step: p.step ?? null,
     ...(p.after ? { after: p.after, stoppedAt: stoppedAt(p) } : {}),
-    doing: describeStep(p.stepConfig),
+    doing: p.step === null && !p.stepConfig ? "running the flow (step unknown)" : describeStep(p.stepConfig),
     // shoot.mjs puts where a failure inside an "after" flow happened in front of the message; stoppedAt says it here.
     message: p.after && p.error ? p.error : p.message,
     shot: p.file || null,
@@ -53,7 +54,12 @@ export function evaluate(manifest, { failOn = "flows" } = {}) {
   if (failOn !== "flows" && pageErrors.length) reasons.push(`${pageErrors.length} page error${pageErrors.length === 1 ? "" : "s"}`);
   if (failOn === "stand-ins" && shotsWithStandIns) reasons.push(`${shotsWithStandIns} shot${shotsWithStandIns === 1 ? "" : "s"} with a stand-in`);
   if (!shots.length && !failedFlows.length) reasons.push("no shots were taken (no flows configured?)");
-  return { passed: reasons.length === 0, reasons, failOn, commit: manifest.commit || null, shots: shots.length, failedFlows, seedProblems, pageErrors, standIns, shotsWithStandIns };
+  return { passed: reasons.length === 0, ...(manifest.renderer === IOS_RENDERER ? { target: "ios" } : {}), reasons, failOn, commit: manifest.commit || null, shots: shots.length, failedFlows, seedProblems, pageErrors, standIns, shotsWithStandIns };
+}
+
+function coverage(verdict) {
+  if (verdict.target === "ios") return "This run checked the native app in the iOS Simulator.";
+  return verdict.passed ? "This checks the web imitation only. It does not test the native build." : "Fix these before spending a native build.";
 }
 
 /** Plain text for the terminal and logs. */
@@ -64,7 +70,7 @@ export function formatText(v, report) {
   for (const e of v.seedProblems || []) lines.push(`  x ${e.where}: ${e.message}`);
   for (const e of v.pageErrors) lines.push(`  ! ${e.where}: ${e.message}`);
   if (report) lines.push(`  report: ${report}`);
-  lines.push(v.passed ? "  This checks the web imitation only. It does not test the native build." : "  Fix these before spending a native build.");
+  lines.push(`  ${coverage(v)}`);
   return lines.join("\n");
 }
 
@@ -86,7 +92,7 @@ export function formatMarkdown(v, report) {
     out.push("");
   }
   if (report) out.push(`Report: \`${report}\``, "");
-  out.push(v.passed ? "This checks the web imitation only. It does not test the native build." : "Fix these before spending a native build.");
+  out.push(coverage(v));
   return out.join("\n") + "\n";
 }
 
