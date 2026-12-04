@@ -2,15 +2,14 @@
 
 See a React Native / Expo app's UI without opening a simulator.
 
-Imitor builds your app for the web, swaps the native-only parts for stand-ins,
-drives it in headless Chromium, and writes a page of screenshots. It runs on any
-Linux box, CI runner or cloud agent session: no Mac, no emulator, no device.
+The web preview builds your app for the browser, swaps native-only modules for
+stand-ins, drives it in headless Chromium, and writes a page of screenshots.
+Use it to review layout, copy, colours and flows on a machine or CI runner
+with Node and Chromium. Keep a real phone for the final device check.
 
-It is an imitation, not a simulator. It shows layout, copy, colours, states and
-flows. It does not replace a final check on a real phone; it shrinks what that
-check has to find.
-
-Status: early (v0). Tried on two Expo SDK 54 apps so far.
+The web preview is available on npm as `imitor@0.1.0`. The project has used
+the web workflow on two Expo SDK 54 apps. The GitHub source also includes an early
+[local iOS Simulator target](#run-the-flows-in-the-ios-simulator-early).
 
 Site: [imitor.dev](https://imitor.dev) · Live demo: [imitor.dev/demo](https://imitor.dev/demo/)
 
@@ -170,7 +169,7 @@ Imitor Cloud is a place for finished runs that a team signs in to: agents and CI
 IMITOR_CLOUD_URL=https://app.imitor.dev IMITOR_TOKEN=imk_... npx imitor push
 ```
 
-`imitor push` uploads the newest run in the output folder; `--run <id>` picks another. The key can only upload runs to its project. Typed values (passwords, emails) are blanked before anything leaves the machine. To hear when the hosted service opens, join the waitlist at [imitor.dev/pricing](https://imitor.dev/pricing/#waitlist).
+`imitor push` uploads the newest run in the output folder; `--run <id>` picks another. The key can only upload runs to its project. Imitor removes literal fill values from the uploaded run data. Review screenshots before uploading them, especially unmasked iOS Simulator captures. To hear when the hosted service opens, join the waitlist at [imitor.dev/pricing](https://imitor.dev/pricing/#waitlist).
 
 ## Stand-ins
 
@@ -220,7 +219,7 @@ errors on web) never appear in a screenshot. Imitor dismisses them and records
 their text as a `dialog` problem with the step that raised it; `imitor flow`,
 `screenshot` and `record` list them under `dialogs`.
 
-What a flow types never leaves the run: in manifests, the runs store, results, the gate's
+In manifests, the runs store, results, the gate's
 text, the pull-request comment and an exported site, every `fill` value is shown as `•••`
 (or, for a value from the environment, as its `{ "env": "NAME" }`). Only `imitor app` on
 your machine has the literal values, because its live preview replays them.
@@ -337,7 +336,7 @@ So, before you use it:
 
 - **Use a test project, never production.** Make it a separate backend project (for example, a second Supabase project) whose data is entirely invented, so a screenshot that leaks shows nothing private.
 - **Limit the account.** Give it access only to its own seeded rows, read-only where the app allows it, and keep a script that resets its data. An agent driving a flow can tap anything a person could, including "Delete account".
-- **Keep it out of the default gate.** Run the sign-in flows locally under `op run`, or in a separate job on a runner you trust, and keep the pull-request gate on invented state. GitHub does not pass secrets to workflows run for pull requests from forks, so such a job does not run for those. Each flow runs once per device and colour scheme, and each run signs in again: expect your auth provider's rate limits.
+- **Keep it out of the default gate.** Run the sign-in flows locally under `op run`, or in a separate job on a runner you trust, and keep the pull-request gate on invented state. Trigger the sign-in job only on pushes to a trusted branch. Fork pull requests can still start jobs even when GitHub withholds repository secrets. Each flow runs once per device and colour scheme, and each run signs in again: expect your auth provider's rate limits.
 
 ## Gate your native builds
 
@@ -357,7 +356,7 @@ It builds the preview, runs every flow, prints a verdict and exits non-zero when
 
 `--no-build` reuses the last build, and `--json` prints the verdict as JSON. On GitHub Actions it also writes a job summary, step outputs and error annotations.
 
-The gate checks the web imitation only. It does not test the native build; it stops you paying for one that would fail review anyway.
+The default gate checks the web preview. A failure tells you which browser flow needs attention before you start a native build. The source CLI can gate an existing iOS Simulator build with `gate --target ios`.
 
 ### GitHub Actions
 
@@ -406,7 +405,7 @@ Where the images live: GitHub only shows images in a comment on a private reposi
 
 The branch has no shared history with your code and never touches your working branch. On every push it keeps only the newest 3 commits' folders per pull request and is rewritten as a single commit, so it does not grow with history (Git hosts can still keep unreferenced old images for a while before cleaning them up). Folders of closed pull requests stay until removed; deleting the branch at any time is safe, the next run creates it again. A branch of that name that already exists and was not made by Imitor (it has no `imitor-shots.json`) is never overwritten: publishing stops and asks for a dedicated branch (the `shots-branch` input).
 
-The workflow needs the `permissions:` block above: `contents: write` to push the branch and `pull-requests: write` for the comment. Without them (and always for a pull request from a fork, whose token is read-only) the action prints a notice naming the missing permission and carries on: the comment falls back to file paths, or is skipped, and the job's result is still the gate's.
+The workflow needs the `permissions:` block above: `contents: write` to push the branch and `pull-requests: write` for the comment. With a read-only token, as is usual on fork pull requests, the action prints a notice naming the missing permission and carries on: the comment falls back to file paths, or is skipped, and the job's result is still the gate's.
 
 Keep the `concurrency` block above: two pushes in quick succession start two runs, and without it the older one can finish last and put its shots and verdict on the comment after the newer one. With it, a new push cancels the pull request's run in progress, and a cancelled run publishes and comments nothing.
 
@@ -440,6 +439,8 @@ This follows the EAS Workflows syntax but has not been run on EAS. Check how you
 
 ## What it does not show
 
+The web preview leaves out the following parts of a native app.
+
 - Native navigation chrome, transitions and gestures
 - Keyboard behaviour
 - The phone's exact font rendering
@@ -450,11 +451,11 @@ This follows the EAS Workflows syntax but has not been run on EAS. Check how you
 
 ## Run the flows in the iOS Simulator (early)
 
-`imitor shoot --target ios` runs the same flows on the real app in Apple's iOS Simulator instead of the web imitation, and writes the shots and failures into the same run, so `imitor app` shows them like any other. Videos are saved in the run's `screens/` folder; `imitor app` does not play them yet.
+The source CLI can run a flow against a simulator build of your app, capture named screenshots and report failed steps. Use `imitor app` to review the run. Optional videos are saved as MP4 files in the run’s `screens/` folder for playback outside the review interface.
 
-This is a first version. It has been run against Apple's Settings app only, not yet against an Expo app. Treat it as something to try, not something to gate on.
+This is an early local target. The published npm package `imitor@0.1.0` runs the web preview. To try iOS, use a checkout of this repository, Node 20 or later, and a Mac with Xcode and an installed iOS simulator runtime. Install [Maestro](https://maestro.dev) and Java 17, then build your app for the simulator or use a copy already installed there. With Homebrew, the tooling command is `brew install openjdk@17 mobile-dev-inc/tap/maestro`.
 
-It needs a Mac with Xcode, [Maestro](https://maestro.dev) and Java (`brew install openjdk@17 mobile-dev-inc/tap/maestro`), and a build of your app for the simulator. Add this to `imitor.config.json`:
+Add this to `imitor.config.json`:
 
 ```json
 {
@@ -480,13 +481,15 @@ It needs a Mac with Xcode, [Maestro](https://maestro.dev) and Java (`brew instal
 | `video` | Record an `.mp4` of each flow. Default `false`. |
 | `launchWaitMs` | How long to wait after launch before the first step. Default `2500`. |
 
-Then:
+From **your app’s directory**, set `IMITOR_SOURCE` to the absolute path of your Imitor checkout. Install the checkout’s dependencies once, then run its CLI against your app:
 
 ```sh
-npx imitor shoot --target ios
+IMITOR_SOURCE="/absolute/path/to/imitor"
+npm ci --prefix "$IMITOR_SOURCE"
+node "$IMITOR_SOURCE/bin/imitor.mjs" shoot --target ios
 ```
 
-`imitor gate --target ios` works the same way. Each flow takes about 50 seconds per colour scheme.
+To run the flows and get a gate verdict, use `node "$IMITOR_SOURCE/bin/imitor.mjs" gate --target ios` from that directory. The iOS target supports taps, text entry, waits, scrolling, named shots and deep links for apps with a configured URL scheme. Use a physical device for hardware behaviour and performance.
 
 What it does not do yet:
 
@@ -501,23 +504,7 @@ What it does not do yet:
 
 ## Imitor and simulators
 
-Two tools give agents a real simulator. Expo Simulators (launched 12 Nov 2026) runs real iOS simulators and Android emulators in Expo's cloud. Claude Code on desktop (public beta since 21 Jul 2026) opens Apple's iOS Simulator in a pane beside the conversation on your Mac. Both run the real app; Imitor shows an imitation of it. They fit together: Imitor on every commit, a simulator for the final check.
-
-| | Imitor | Expo Simulators | Claude Code's iOS Simulator pane |
-|---|---|---|---|
-| What you see | A web imitation of the app, with stand-ins marked | The real native app | The real native app, iOS only |
-| Needs a native build | No | Yes | Yes |
-| Runs on | Any Linux box, CI runner or agent session | Expo's cloud | Your own Mac with Xcode, in a local Claude Desktop session; not in cloud or SSH sessions |
-| Cost | Free (MIT); you pay only for your own CI minutes | $0.10 a minute on a paid Expo plan (from $19 a month), 60 minutes a month included until 2027 | Part of Claude Desktop on Claude's Pro, Max and Team plans |
-| Native chrome, keyboard, exact fonts, platform code paths | Not shown | Shown | Shown, for iOS |
-| Apps | Expo | Any mobile app linked to Expo Services | Any iOS app you can build with Xcode |
-| Open source, self-hosted | Yes | No | No |
-
-Expo's figures are from [expo.dev/pricing](https://expo.dev/pricing) on 13 Nov 2026 and may change. We have not run Expo Simulators ourselves; its column is from Expo's own pages. The Claude Code column is from [Anthropic's documentation](https://code.claude.com/docs/en/desktop-ios-simulator) on 15 Nov 2026.
-
-The Imitor column describes its web imitation. An early option, [`--target ios`](#run-the-flows-in-the-ios-simulator-early), runs the same flows on the real app in the iOS Simulator on your own Mac; it needs a native build.
-
-Use a simulator (or a phone) for everything under [What it does not show](#what-it-does-not-show). Use Imitor when you want a look at layout, copy, colours and states on every push, without a build or a meter running.
+[Compare Imitor’s web preview, Expo Simulators and Claude Code Desktop](https://imitor.dev/#sim-h). The comparison covers the apps each can run, where they run, native build requirements and pricing.
 
 ## Roadmap
 
