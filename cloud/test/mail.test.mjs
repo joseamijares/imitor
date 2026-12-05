@@ -450,3 +450,46 @@ test("mailFromEnv: a run email's List-Unsubscribe headers reach Resend's body", 
   assert.deepEqual(calls[0].body.tags, [{ name: "kind", value: "runProblems" }]);
   assert.equal(calls[0].init.headers["Idempotency-Key"], "run-problems/run_1/u2");
 });
+
+test("Volant selects the published templates, sends only their variables and preserves project opt-out", async () => {
+  const { fetch, calls } = fakeFetch(() => Response.json({ id: "msg_1", status: "sent" }));
+  const mail = mailFromEnv({ VOLANT_API_KEY: "volant-fixture", PUBLIC_URL, RESEND_API_KEY: KEY, MAIL_FROM: FROM }, { fetch });
+  const db = memoryDb();
+  const base = args({ keyName: "CI", secret: "never-transmit", joinedAddress: "private@example.com" });
+  const rows = [
+    ["invitation", base, "imitor.invitation"],
+    ["accessKey", base, "imitor.access_key_created"],
+    ["accessKey", { ...base, revoked: true }, "imitor.access_key_revoked"],
+    ["waitlist", { ...base, key: undefined }, "imitor.waitlist_operator"],
+    ["runProblems", { ...base, count: 4, run: { title: "Dashboard", commit: "abcdef1234567890" }, titles: ["A", "B", "C", "D"], unsubscribeUrl: UNSUB }, "imitor.run_problems"],
+  ];
+  for (const [kind, input, template] of rows) {
+    assert.deepEqual(await notify({ db, mail }, kind, input), { sent: true, id: "msg_1" });
+    const { body, url, init } = calls.at(-1);
+    assert.equal(String(url), "https://volant.jamaklab.com/api/v1/send");
+    assert.equal(init.headers.authorization, "Bearer volant-fixture");
+    assert.equal(body.template, template);
+    assert.ok(body.idempotencyKey);
+    assert.doesNotMatch(JSON.stringify(body), /never-transmit|private@example|marketingConsent/);
+  }
+  assert.deepEqual(calls[3].body.vars, {});
+  assert.equal(calls[4].body.projectUnsubscribeUrl, UNSUB);
+  assert.equal(calls[4].body.vars.problems, "A\nB\nC");
+  assert.equal(calls[4].body.vars.commit, "abcdef123456");
+});
+
+test("Volant suppression and provider failures do not report a send or retry through Resend", async () => {
+  for (const [response, reason] of [
+    [() => Response.json({ id: "msg_2", status: "suppressed" }), "suppressed"],
+    [() => Response.json({ id: "msg_3", status: "unknown" }), "failed"],
+    [() => Response.json({ error: "private@example.com" }, { status: 503 }), "failed"],
+    [() => { throw Error("timeout"); }, "failed"],
+  ]) {
+    const { fetch, calls } = fakeFetch(response);
+    const mail = mailFromEnv({ VOLANT_API_KEY: "fixture", PUBLIC_URL, RESEND_API_KEY: KEY, MAIL_FROM: FROM }, { fetch });
+    const db = memoryDb();
+    assert.deepEqual(await notify({ db, mail }, "invitation", args()), { sent: false, reason });
+    assert.equal(calls.length, 1);
+    assert.equal((await db.listAudit()).at(-1).action, reason === "suppressed" ? "mail.suppressed" : "mail.fail");
+  }
+});
