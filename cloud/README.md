@@ -96,7 +96,9 @@ For the public site (no key, no session):
 | `IMITOR_ALLOWED_EMAILS` | Comma-separated addresses that may sign in the first time (compared lowercased). An address an owner adds to a project (Settings, Members) before its person ever signed in may sign in too (`users.invited_at`): the owner's invitation stands in for this list, so any owner can admit people, with no cap. Removing someone from a project does not stop them signing in; an account turned off (`users.allowed = false`) cannot be added back by an owner. When mail is on (`RESEND_API_KEY`), the added address is emailed a link to the project. After someone's first sign-in their Google account decides, so removing an address does not lock its person out; to do that, set `users.allowed` to false (their sessions end at their next request). |
 | `IMITOR_ADMIN_TOKEN` | For a private instance without Google: at least 32 characters (`openssl rand -base64 32`). Turns on `/login/token`, which signs in an admin user (`IMITOR_ADMIN_EMAIL`, default `admin`). Anyone with the token is that admin; leave it unset where Google sign-in is configured. |
 | `CRON_SECRET` | At least 32 characters. Turns on the retention call and is its bearer token (Vercel Cron sends it). |
-| `RESEND_API_KEY` | Turns on transactional email, sent through [Resend](https://resend.com)'s HTTP API (no SDK). Without it, mail is off and nothing is sent. Needs `MAIL_FROM` (both or neither) and `PUBLIC_URL`, since every message links to it. Three kinds of message are sent. When an owner adds someone to a project (not when they change a role), that person gets a link to sign in with and land on the project. When an owner makes or revokes an access key, the project's other owners (not the one who did it, not members) are told which key, by whom, with a link to the project's keys in Settings, so an owner learns of a key they did not make; the message names the key, never its secret. When a key completes a run that has problems (as the run's Problems tab counts them: failed flows, page errors, dialogs, seed problems; not stand-ins), the project's members are emailed at once: only those who have signed in with Google at least once (never an address that was added but whose person never came) and who did not turn it off (Settings, Account, per project; or the link at the bottom of each message, which also goes out as `List-Unsubscribe`). On by default; at most 10 members per run (owners first), sent together. The message names the run (title, branch, commit), how many problems it has and up to three of their titles, with a link to the run; never a problem's message. Each kind has its own caps in any 24 hours: invitations, at most 20 per sender and 3 to one address (from everyone together); key notices, 30 and 10; run emails, which no person sends, 5 to one address about one project and 10 to one address from all projects. Past a cap the person is still added, the key still made, or the run still stored, just without the email. A message that cannot be sent never fails the request. When Resend answers `429` (its limit on requests a second), the message is tried once more after the wait Resend names, if it fits within the same 5 seconds. Every message sent, failed or held back is audited (`mail.send`, `mail.fail`, `mail.limit`; see `migrations/006_mail.sql`). |
+| `VOLANT_API_KEY` | Imitor sender key for transactional email. See [Volant setup](../docs/VOLANT.md). |
+| `VOLANT_URL` | Optional HTTPS origin, defaults to `https://volant.jamaklab.com`. |
+| `RESEND_API_KEY` | Direct Resend for self-hosted installations when `VOLANT_API_KEY` is unset. Requires `MAIL_FROM`. |
 | `MAIL_FROM` | The sender, e.g. `Imitor Cloud <hello@jamaklab.com>`. Its domain must be verified in Resend, or Resend refuses every message. |
 | `MAIL_REPLY_TO` | Optional: where replies go, when not to `MAIL_FROM`. |
 | `WAITLIST_NOTIFY_TO` | Optional: one address told each time a new address joins the waitlist (needs mail on). The notice says only that the list grew: the address that joined stays in the database and is never sent to Resend. At most 20 notices in 24 hours. |
@@ -169,7 +171,7 @@ The cloud runs in the same Vercel project as the public site, on a host of its o
   `DATABASE_URL` (a pooled connection string; each function instance holds one connection), a store for files
   (`BLOB_READ_WRITE_TOKEN` from a connected private Blob store, or `S3_*`), `GOOGLE_CLIENT_ID`,
   `GOOGLE_CLIENT_SECRET`, `IMITOR_ALLOWED_EMAILS`, `CRON_SECRET`, and `IMITOR_ADMIN_TOKEN` only if you need it. To send email, also
-  `RESEND_API_KEY` and `MAIL_FROM`, both together: the function refuses to start with only one of them.
+  `VOLANT_API_KEY`, or both `RESEND_API_KEY` and `MAIL_FROM` for direct Resend.
   Without a database and a store the function refuses to run rather than keep anything in memory.
 - **Database timeouts.** Each connection gives up connecting after 5 s, is closed after 10 s idle, and asks the server
   to cancel any statement after 10 s (`statement_timeout`, sent as a startup parameter; the client also stops waiting
@@ -224,14 +226,9 @@ Everything but Google lives in the Vercel project. In this order; nothing here n
 6. **Sign in** at `https://app.imitor.dev`, make a project, make an access key, and push a run:
    `IMITOR_CLOUD_URL=https://app.imitor.dev IMITOR_TOKEN=imk_... npx imitor push`. Open the run; its screenshots load
    through the five-minute storage links, which shows the presigned uploads and the checksum check worked.
-7. **Mail** (optional; without it people are added but not emailed): in Resend, add and verify the sending domain
-   (the DNS records it lists), and make an API key that can only send. In Vercel, Production only, Sensitive:
-   `RESEND_API_KEY`, and `MAIL_FROM` with an address on that domain (e.g. `Imitor Cloud <hello@jamaklab.com>`); then
-   redeploy. To test, add an address of your own to a project in Settings, Members: the toast says it was emailed,
-   the message arrives with a link to the project, and the audit log has a `mail.send` row. Then push a run with a
-   failing flow: each member who signed in gets one email, with a link to the run and an unsubscribe link; check that
-   the mail client offers its own "Unsubscribe" (from `List-Unsubscribe`), and that using it turns the switch off in
-   Settings, Account.
+7. **Mail**: configure the [Volant sender and templates](../docs/VOLANT.md) and redeploy.
+   Push a run with a failing flow to a private verification project. Check its member inbox and confirm the
+   one-click unsubscribe turns run alerts off for that project in Settings, Account.
 8. **The next morning**, open the project's Cron Jobs logs and confirm the retention job answered 200.
 
 ### Seen in production
@@ -320,7 +317,7 @@ cloud/
   src/pages.mjs           sign-in, projects and notice pages (no script)
   src/http.mjs            responses, bounded bodies, cookies, security headers
   src/email.mjs           what counts as an email address (the members form and mail agree on it)
-  src/mail/               transactional email: Resend on fetch (no SDK), the message templates, notify(); off without RESEND_API_KEY
+  src/mail/               transactional email: Volant or direct Resend, message templates and notify()
   src/assets.mjs          the interface (../src/app) and design tokens, read from the repository
   src/server.mjs          node:http adapter and the environment; memory adapters unless the environment says otherwise
   src/vercel.mjs          the Vercel functions (root api/ shims), with their production and host guards
@@ -362,7 +359,7 @@ contract again against a `postgres:16` service (the Postgres suite works in a sc
 ## Next
 
 - An owner's view of the audit log.
-- Resend's bounce and complaint webhooks are not handled: an address that bounces or marks a run email as spam keeps
+- On the direct Resend path, Resend's bounce and complaint webhooks are not handled: an address that bounces or marks a run email as spam keeps
   being sent to (within the caps) until its person turns run emails off or is removed from the project.
 - `imitor push` after every run (automatic) and uploading captures and agent activity with a run; the API already
   accepts `captures` and `activity` lines.

@@ -10,7 +10,7 @@ const NAME_MAX = 80;
 /** One line: control characters (CR, LF, tabs, C1, the Unicode line and paragraph separators) become spaces. */
 const oneLine = (value) => String(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/ {2,}/g, " ").trim();
 /** A name for the subject: one line, at most NAME_MAX characters. */
-const short = (value) => {
+export const short = (value) => {
   const s = oneLine(value);
   return s.length > NAME_MAX ? `${s.slice(0, NAME_MAX - 1).trimEnd()}…` : s;
 };

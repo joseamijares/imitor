@@ -1,0 +1,37 @@
+[
+  {
+    "key": "imitor.invitation", "name": "Project invitation", "stream": "transactional",
+    "variants": {
+      "en": {"subject":"{{actor}} added you to {{project}} on Imitor","html":"<p>{{actor}} added you to {{project}} as a project {{role}}. Members can review runs. Owners can also manage members and upload keys.</p><p><a href=\"{{url}}\">Open the project</a> and sign in with Google using the email address that received this invitation.</p><p>If you were not expecting this invitation, you can ignore it.</p>"},
+      "es": {"subject":"{{actor}} te agregó a {{project}} en Imitor","html":"<p>{{actor}} te agregó a {{project}} con el rol {{role}}. Los miembros pueden revisar ejecuciones y los propietarios también administran los miembros y las claves de carga.</p><p><a href=\"{{url}}\">Abre el proyecto</a> e inicia sesión con Google con la dirección que recibió esta invitación.</p><p>Si no esperabas esta invitación, puedes ignorarla.</p>"}
+    }
+  },
+  {
+    "key": "imitor.access_key_created", "name": "Upload key created", "stream": "transactional",
+    "variants": {
+      "en": {"subject":"New upload key for {{project}}","html":"<p>{{actor}} created the upload key “{{key_name}}” for {{project}}. Anyone with the key can upload runs to this project.</p><p>If you did not expect this, <a href=\"{{url}}\">revoke the key in Settings</a>.</p><p>You received this because you own this project.</p>"},
+      "es": {"subject":"Nueva clave de carga para {{project}}","html":"<p>{{actor}} creó la clave de carga «{{key_name}}» para {{project}}. Quien tenga la clave puede subir ejecuciones al proyecto.</p><p>Si no lo esperabas, <a href=\"{{url}}\">revoca la clave en los ajustes</a>.</p><p>Recibiste este aviso porque eres propietario del proyecto.</p>"}
+    }
+  },
+  {
+    "key": "imitor.access_key_revoked", "name": "Upload key revoked", "stream": "transactional",
+    "variants": {
+      "en": {"subject":"Upload key revoked for {{project}}","html":"<p>{{actor}} revoked the upload key “{{key_name}}” for {{project}}. It can no longer upload runs.</p><p><a href=\"{{url}}\">View the project’s keys in Settings</a>.</p><p>You received this because you own this project.</p>"},
+      "es": {"subject":"Clave de carga revocada en {{project}}","html":"<p>{{actor}} revocó la clave de carga «{{key_name}}» de {{project}}. Ya no permite subir ejecuciones.</p><p><a href=\"{{url}}\">Consulta las claves en los ajustes del proyecto</a>.</p><p>Recibiste este aviso porque eres propietario del proyecto.</p>"}
+    }
+  },
+  {
+    "key": "imitor.run_problems", "name": "Member alert for run problems", "stream": "transactional",
+    "variants": {
+      "en": {"subject":"{{project}} · {{run}} · problems found: {{count}}","html":"<p>Imitor found problems in “{{run}}” in {{project}}. Total: {{count}}.</p><p>{{branch}} {{commit}}</p><p>{{problems}}</p><p><a href=\"{{url}}\">Review the run</a></p><p>You receive these alerts because you are a project member. <a href=\"{{unsubscribe_url}}\">Stop run alerts for this project</a>.</p>"},
+      "es": {"subject":"{{project}} · {{run}} · problemas detectados: {{count}}","html":"<p>Imitor encontró problemas en «{{run}}» en {{project}}. Total: {{count}}.</p><p>{{branch}} {{commit}}</p><p>{{problems}}</p><p><a href=\"{{url}}\">Revisar la ejecución</a></p><p>Recibes estos avisos porque eres miembro del proyecto. <a href=\"{{unsubscribe_url}}\">Dejar de recibir avisos de este proyecto</a>.</p>"}
+    }
+  },
+  {
+    "key": "imitor.waitlist_operator", "name": "Waitlist operator notice", "stream": "transactional",
+    "variants": {
+      "en": {"subject":"Someone joined the Imitor Cloud waitlist","html":"<p>A new address joined the waitlist from Imitor’s pricing page. You can find it in the Imitor database.</p><p><code>select email, created_at from waitlist order by created_at</code></p>"},
+      "es": {"subject":"Una persona se sumó a la lista de espera de Imitor Cloud","html":"<p>Hay una nueva inscripción desde la página de precios. Puedes consultar la dirección en la base de datos de Imitor.</p><p><code>select email, created_at from waitlist order by created_at</code></p>"}
+    }
+  }
+]

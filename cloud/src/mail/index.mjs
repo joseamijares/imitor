@@ -1,6 +1,4 @@
-// Transactional mail: who sends (the environment), and notify(), the one call a route makes. Mail is off unless
-// RESEND_API_KEY is set, and a message that cannot be sent never fails the request that asked for it: notify() logs
-// and audits the failure and answers { sent: false }, it does not throw.
+import { volantTransport } from "./volant.mjs";
 import { EMAIL } from "../email.mjs";
 import { accessKey, invitation, runProblems, waitlist } from "./templates.mjs";
 import { noMail, resendTransport } from "./transport.mjs";
@@ -35,6 +33,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** deps.mail from the environment: { transport, from, replyTo }. opts: { fetch } (tests). See cloud/README.md. */
 export function mailFromEnv(env = process.env, { fetch } = {}) {
+  if (env.VOLANT_API_KEY) {
+    if (!env.PUBLIC_URL) throw new Error("Email needs PUBLIC_URL: the links in every message point at it.");
+    return { transport: volantTransport({ apiKey: env.VOLANT_API_KEY, baseUrl: env.VOLANT_URL || undefined, fetch }), from: null, replyTo: null };
+  }
   if (!env.RESEND_API_KEY && !env.MAIL_FROM) return { transport: noMail(), from: null, replyTo: null };
   if (!env.RESEND_API_KEY || !env.MAIL_FROM) throw new Error("Email needs both RESEND_API_KEY and MAIL_FROM.");
   if (!env.PUBLIC_URL) throw new Error("Email needs PUBLIC_URL: the links in every message point at it.");
@@ -46,7 +48,7 @@ export function mailFromEnv(env = process.env, { fetch } = {}) {
  * idempotency key so a retried request does not send twice. args.actor is who sends it (their id counts toward their
  * cap for this kind; without one, only the address's caps apply; see CAPS); args.project.id is the project it is about
  * (counted by perProjectAddress). Returns { sent: true, id } or
- * { sent: false, reason: "off" | "no-address" | "limit" | "failed" }; never throws.
+ * { sent: false, reason: "off" | "no-address" | "limit" | "suppressed" | "failed" }; never throws.
  */
 export async function notify(deps, kind, args = {}) {
   const { to } = args;
@@ -84,13 +86,19 @@ export async function notify(deps, kind, args = {}) {
       await audit("mail.limit", { kind, to });
       return { sent: false, reason: "limit" };
     }
-    const res = await mail.transport.send({ from: mail.from, to, replyTo: mail.replyTo, idempotencyKey: args.key, ...template(args) });
+    const res = mail.transport.sendTemplate
+      ? await mail.transport.sendTemplate(kind, args)
+      : await mail.transport.send({ from: mail.from, to, replyTo: mail.replyTo, idempotencyKey: args.key, ...template(args) });
+    if (res.ok && res.suppressed) {
+      await audit("mail.suppressed", { kind, to, id: res.id });
+      return { sent: false, reason: "suppressed" };
+    }
     if (res.ok) {
       await audit("mail.send", { kind, to, id: res.id ?? null });
       return { sent: true, id: res.id ?? null };
     }
     await audit("mail.fail", { kind, to, status: res.status ?? null });
-    log(new Error(`the ${kind} message to ${to} was not sent: ${res.error || "no reason given"}`));
+    log(new Error(`the ${kind} message was not sent: ${res.error || "no reason given"}`));
     return { sent: false, reason: "failed" };
   } catch (error) {
     log(error);
