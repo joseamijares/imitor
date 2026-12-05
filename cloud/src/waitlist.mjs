@@ -3,6 +3,7 @@
 // address goes into the waitlist table and nowhere else. It sends the person no email, makes no user and admits
 // nobody. With mail on and WAITLIST_NOTIFY_TO set, the operator gets a notice that the list grew, without the address
 // in it. Production only, POST only, same origin only, and a few tries per client address in ten minutes.
+import { randomUUID } from "node:crypto";
 import { fail, json, readFields, redirect, secure } from "./http.mjs";
 import { pgDb } from "./db/pg.mjs";
 import { mailFromEnv, notify } from "./mail/index.mjs";
@@ -52,7 +53,7 @@ export function waitlistFunction(env = process.env, { db = null, limiter = throt
     if (!to) return;
     try {
       mail ??= mailFromEnv(env);
-      await notify({ db, mail, log: (error) => console.error(error) }, "waitlist", { to });
+      await notify({ db, mail, log: (error) => console.error(error) }, "waitlist", { to, eventId: randomUUID() });
     } catch (cause) {
       console.error(cause);
     }

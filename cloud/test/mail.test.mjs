@@ -460,7 +460,7 @@ test("Volant selects the published templates, sends only their variables and pre
     ["invitation", base, "imitor.invitation"],
     ["accessKey", base, "imitor.access_key_created"],
     ["accessKey", { ...base, revoked: true }, "imitor.access_key_revoked"],
-    ["waitlist", { ...base, key: "private@example.com" }, "imitor.waitlist_operator"],
+    ["waitlist", { ...base, key: "private@example.com", eventId: "f15bbf06-5107-4b56-a45f-0af3d84fdd72" }, "imitor.waitlist_operator"],
     ["runProblems", { ...base, count: 4, run: { title: "Dashboard", commit: "abcdef1234567890" }, titles: ["A", "B", "C", "D"], unsubscribeUrl: UNSUB }, "imitor.run_problems"],
   ];
   for (const [kind, input, template] of rows) {
@@ -473,6 +473,9 @@ test("Volant selects the published templates, sends only their variables and pre
     assert.doesNotMatch(JSON.stringify(body), /never-transmit|private@example|marketingConsent/);
   }
   assert.deepEqual(calls[3].body.vars, {});
+  assert.equal(calls[3].body.idempotencyKey, `waitlist/${rows[3][1].eventId}`);
+  assert.equal((await notify({ db, mail }, "waitlist", { ...base, key: "private@example.com" })).reason, "failed");
+  assert.equal(calls.length, 5);
   assert.equal(calls[4].body.projectUnsubscribeUrl, UNSUB);
   assert.equal(calls[4].body.vars.problems, "A\nB\nC");
   assert.equal(calls[4].body.vars.commit, "abcdef123456");

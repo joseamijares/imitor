@@ -4,6 +4,8 @@ In production, set the server-only `VOLANT_API_KEY` from the Imitor sender
 and `PUBLIC_URL=https://app.imitor.dev`. The default Volant origin is
 `https://volant.jamaklab.com`. Self-hosters who already use direct Resend
 can continue to use their existing credentials when the Volant key is unset.
+A separate Volant installation needs its own sender key, published templates
+and registration for its own membership URL before enabling member alerts.
 
 The initial English and Spanish templates are in
 [`cloud/mail/volant-templates.json`](../cloud/mail/volant-templates.json).

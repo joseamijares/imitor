@@ -626,6 +626,10 @@ test("completing a hosted run sends the registered project URL and stable key fo
     const m = sent.find(m => m.to === user.email);
     assert.equal(m.template, "imitor.run_problems");
     assert.equal(m.idempotencyKey, `run-problems/${done.body.id}/${user.id}`);
+    const runUrl = new URL(m.vars.url);
+    assert.equal(runUrl.origin, "https://app.imitor.dev");
+    assert.equal(runUrl.pathname, "/login");
+    assert.equal(runUrl.searchParams.get("next"), `/p/${s.fernwood.slug}/runs/${done.body.id}`);
     const token = await s.db.runMailToken(s.fernwood.id, user.id);
     assert.match(token, /^[A-Za-z0-9_-]{43}$/);
     assert.equal(m.projectUnsubscribeUrl, `https://app.imitor.dev/unsubscribe/?t=${token}`);

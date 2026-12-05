@@ -1,5 +1,4 @@
 // Server-side transport. Volant owns the published templates, sender and delivery policy.
-import { randomUUID } from "node:crypto";
 import { RUN_TITLES, short } from "./templates.mjs";
 
 const DEFAULT_URL = "https://volant.jamaklab.com";
@@ -9,7 +8,8 @@ function payload(kind, args) {
   const common = { to, locale: "en", idempotencyKey: key };
   if (kind === "waitlist") {
     // Only called after the unique waitlist insert. The notice carries no subscriber identifier.
-    return { ...common, idempotencyKey: `waitlist/${randomUUID()}`, template: "imitor.waitlist_operator", vars: {} };
+    if (typeof args.eventId !== "string" || args.eventId.length !== 36 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(args.eventId)) throw new Error("Invalid waitlist event ID");
+    return { to, locale: "en", idempotencyKey: `waitlist/${args.eventId}`, template: "imitor.waitlist_operator", vars: {} };
   }
   const project = short(args.project?.name) || "Imitor";
   const actor = short(args.actor?.name) || short(args.actor?.email) || "A project owner";
@@ -34,10 +34,16 @@ export function volantTransport({ apiKey, baseUrl = DEFAULT_URL, fetch = globalT
   if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash || base.pathname !== "/") throw new Error("VOLANT_URL must be an HTTPS origin.");
   return {
     async sendTemplate(kind, args) {
+      let body;
+      try {
+        body = JSON.stringify(payload(kind, args));
+      } catch {
+        return { ok: false, error: "Invalid Volant message" };
+      }
       try {
         const res = await fetch(new URL("/api/v1/send", base), {
           method: "POST", headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-          body: JSON.stringify(payload(kind, args)), redirect: "error", signal: AbortSignal.timeout(8000),
+          body, redirect: "error", signal: AbortSignal.timeout(8000),
         });
         if (!res.ok) return { ok: false, status: res.status, error: "Volant rejected the request" };
         const data = await res.json();
