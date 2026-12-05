@@ -9,7 +9,7 @@ function payload(kind, args) {
   const common = { to, locale: "en", idempotencyKey: key };
   if (kind === "waitlist") {
     // Only called after the unique waitlist insert. The notice carries no subscriber identifier.
-    return { ...common, idempotencyKey: key || `waitlist/${randomUUID()}`, template: "imitor.waitlist_operator", vars: {} };
+    return { ...common, idempotencyKey: `waitlist/${randomUUID()}`, template: "imitor.waitlist_operator", vars: {} };
   }
   const project = short(args.project?.name) || "Imitor";
   const actor = short(args.actor?.name) || short(args.actor?.email) || "A project owner";
@@ -19,6 +19,7 @@ function payload(kind, args) {
   if (kind === "accessKey") {
     return { ...common, template: args.revoked ? "imitor.access_key_revoked" : "imitor.access_key_created", vars: { project, actor, key_name: short(args.keyName) || "unnamed", url } };
   }
+  if (kind !== "runProblems") throw new Error("Unknown Volant template");
   const run = args.run || {};
   const count = Math.max(1, Number(args.count) || 0);
   const titles = [...new Set((args.titles || []).map(short).filter(Boolean))].slice(0, RUN_TITLES);

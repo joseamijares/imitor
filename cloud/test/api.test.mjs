@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import test from "node:test";
 import { handle, KEEP_RUNS, MAX_UNFINISHED, RUN_MAIL_MAX, UPLOAD_SECONDS } from "../src/api.mjs";
 import { memoryDb } from "../src/db/memory.mjs";
-import { CAPS, noMail } from "../src/mail/index.mjs";
+import { CAPS, mailFromEnv, noMail } from "../src/mail/index.mjs";
 import { depsFromEnv } from "../src/server.mjs";
 import { memoryStorage } from "../src/storage/memory.mjs";
 import { cloud as webCloud, PUBLIC_URL } from "./helpers.mjs";
@@ -607,4 +607,27 @@ test("at most RUN_MAIL_MAX members are emailed about one run, and each address a
   const toAda = t.mail.transport.sent.filter((m) => m.to === "ada@example.com");
   assert.equal(toAda.length, CAPS.runProblems.perProjectAddress);
   assert.equal((await t.db.listAudit()).filter((a) => a.action === "mail.limit" && a.detail.to === "ada@example.com").length, 2);
+});
+
+test("completing a hosted run sends the registered project URL and stable key for each eligible member to Volant", async () => {
+  const s = await mailSetup();
+  s.deps.publicUrl = "https://app.imitor.dev/";
+  const sent = [];
+  s.deps.mail = mailFromEnv({ PUBLIC_URL: s.deps.publicUrl, VOLANT_API_KEY: "fixture" }, {
+    fetch: async (_url, init) => {
+      sent.push(JSON.parse(init.body));
+      return Response.json({ id: "msg_" + sent.length, status: "sent" });
+    },
+  });
+  const done = await pushRun(s, "hosted-volant");
+  assert.equal(done.status, 200);
+  assert.deepEqual(sent.map(m => m.to).sort(), [s.ada.email, s.bob.email].sort());
+  for (const user of [s.ada, s.bob]) {
+    const m = sent.find(m => m.to === user.email);
+    assert.equal(m.template, "imitor.run_problems");
+    assert.equal(m.idempotencyKey, `run-problems/${done.body.id}/${user.id}`);
+    const token = await s.db.runMailToken(s.fernwood.id, user.id);
+    assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(m.projectUnsubscribeUrl, `https://app.imitor.dev/unsubscribe/?t=${token}`);
+  }
 });

@@ -460,7 +460,7 @@ test("Volant selects the published templates, sends only their variables and pre
     ["invitation", base, "imitor.invitation"],
     ["accessKey", base, "imitor.access_key_created"],
     ["accessKey", { ...base, revoked: true }, "imitor.access_key_revoked"],
-    ["waitlist", { ...base, key: undefined }, "imitor.waitlist_operator"],
+    ["waitlist", { ...base, key: "private@example.com" }, "imitor.waitlist_operator"],
     ["runProblems", { ...base, count: 4, run: { title: "Dashboard", commit: "abcdef1234567890" }, titles: ["A", "B", "C", "D"], unsubscribeUrl: UNSUB }, "imitor.run_problems"],
   ];
   for (const [kind, input, template] of rows) {
