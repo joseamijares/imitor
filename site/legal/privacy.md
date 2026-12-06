@@ -30,6 +30,12 @@ If you join the waitlist on the pricing page, the email address you type and the
 
 Only to run the service: to sign you in, to keep your projects separate from everyone else's, to show you your runs, to email you when a project owner adds you to a project, to tell a project's owners when another owner creates or revokes one of its access keys, and to email a project's members when a run they can see has problems, unless they turned that off. Nothing is sold, used for advertising or used to train models.
 
+### Email delivery and opens
+
+Volant records whether a message was delivered or bounced. The HTML version of a service email can include a small image that lets Volant record when the mail app loads it. Mail apps sometimes load images automatically, so an open does not always mean someone read the message.
+
+For a direct image request, Volant can record the mail app, device type and approximate location, including city and rounded coordinates when available. Volant does not store the IP address with the open event. Run and unsubscribe links in Imitor alerts go directly to Imitor.
+
 ### Where
 
 - Vercel runs the service.
@@ -56,4 +62,4 @@ You can ask to see, export or delete your account, a project or a run by writing
 
 If this page changes, the new version is published here with a new date. Changes that affect data you have already uploaded are also announced in the repository on GitHub before they take effect, and may be emailed to the address on your account.
 
-Last updated: 13 November 2026.
+Last updated: 6 December 2026.
