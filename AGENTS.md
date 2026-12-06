@@ -20,6 +20,10 @@ npm pack --dry-run                                  # check what the package wou
 
 There is no build step for the package itself. Publishing to npm is the owner's job: follow `RELEASING.md` (a pushed `v<version>` tag runs `.github/workflows/publish.yml`). CI (`.github/workflows/test.yml`) runs `npm test` and `npm run test:cloud` with Playwright, and the cloud tests against Postgres.
 
+## Code comments
+
+Comments say why, nothing else: an invariant, a security or data constraint, a workaround with its ticket. No history (dates, "this used to…", who found it), no restated code, no commented-out code, no `TODO` without a ticket. Trim the comments of files you touch; never edit applied migrations for comments. Rules: playbook `standards/code-comments.md`.
+
 ## Team memory
 
 Memory bank: `proj-imitor`. Use it through the `jamak-memory` MCP server, passing it as `bank_id`. Rules: playbook `standards/memory.md`.
