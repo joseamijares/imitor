@@ -1,0 +1,48 @@
+/* The `imitor dev` page. Tokens, buttons and segmented controls come from app.css. */
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; margin: 0; background: var(--color-bg); color: var(--color-t-1); font: var(--text-13)/var(--leading-13) var(--font-sans); }
+.dev-bar { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--color-line); flex-shrink: 0; }
+.dev-bar h1 { font-size: var(--text-14); font-weight: 600; margin: 0 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-space { flex: 1; }
+.dev-memory { color: var(--color-t-3); white-space: nowrap; }
+.dev-stage { flex: 1; min-height: 0; display: flex; justify-content: center; gap: 56px; padding: 16px 24px; overflow: hidden; }
+.dev-device { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.dev-controls { display: flex; align-items: center; gap: 6px; }
+.dev-controls select { width: auto; }
+.dev-caption { color: var(--color-t-3); height: 16px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-caption .warn { color: var(--color-warn); }
+
+.dev-frame { position: relative; box-sizing: content-box; border: 10px solid #1B1B1D; background: #000; overflow: hidden; box-shadow: 0 0 0 1px var(--color-line-2); }
+.dev-scaled { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #fff; }
+.dev-scaled.dark { background: #000; }
+.dev-scaled iframe { display: block; border: 0; width: 100%; height: 100%; }
+.dev-over { position: absolute; left: 0; right: 0; pointer-events: none; color: #000; font-family: -apple-system, system-ui, sans-serif; }
+.dev-over.light { color: #fff; }
+.dev-status { top: 0; display: flex; align-items: center; justify-content: space-between; font-size: 17px; font-weight: 600; }
+.ios .dev-status { padding: 0 32px 0 48px; }
+.ios .dev-status.flat { padding: 0 8px; font-size: 12px; }
+.android .dev-status { padding: 0 20px 0 24px; font: 500 14px Roboto, system-ui, sans-serif; }
+.dev-status .icons { display: flex; align-items: center; gap: 6px; }
+.dev-island { position: absolute; left: 50%; top: 11px; width: 126px; height: 37px; margin-left: -63px; border-radius: 19px; background: #000; }
+.dev-camera { position: absolute; left: 50%; top: 14px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: #000; }
+.dev-home { bottom: 0; display: flex; justify-content: center; align-items: flex-end; }
+.dev-home span { width: 139px; height: 5px; border-radius: 3px; background: currentColor; margin-bottom: 8px; }
+.android .dev-home span { width: 108px; height: 4px; margin-bottom: 10px; }
+
+.dev-keyboard { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 3px 0; background: #D1D4DA; color: #000; font: 22px -apple-system, system-ui, sans-serif; user-select: none; }
+.dev-keyboard.dark { background: #2B2B2D; color: #fff; }
+.dev-keyboard .keys { display: flex; justify-content: center; gap: 6px; margin-bottom: 11px; }
+.dev-keyboard .keys span { flex: 0 1 34px; height: 43px; border-radius: 5px; background: #fff; display: flex; align-items: center; justify-content: center; }
+.dev-keyboard.dark .keys span { background: #6B6B6E; }
+.dev-keyboard .keys .wide { flex: 1 1 88px; max-width: 92px; font-size: 16px; background: #ABB0BA; }
+.dev-keyboard.dark .keys .wide { background: #464649; }
+.dev-keyboard .keys .space { flex: 1 1 180px; font-size: 16px; }
+.dev-keyboard.pad .keys span { flex: 1 1 0; }
+.android .dev-keyboard { background: #E9EBF3; font: 20px Roboto, system-ui, sans-serif; }
+.android .dev-keyboard.dark { background: #1D2024; }
+.android .dev-keyboard .keys span { border-radius: 7px; }
+
+.dev-limits { position: absolute; right: 16px; top: 56px; width: 340px; padding: 16px; background: var(--color-panel); border: 1px solid var(--color-line-2); border-radius: var(--radius-block); z-index: 2; }
+.dev-limits h2 { font-size: var(--text-13); font-weight: 600; margin: 0 0 6px; }
+.dev-limits ul { margin: 0 0 12px; padding-left: 16px; color: var(--color-t-2); }
+.dev-limits p { margin: 0; color: var(--color-t-2); }

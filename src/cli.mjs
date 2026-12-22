@@ -25,6 +25,8 @@ Usage (run in the app's folder):
   imitor init               set Imitor up in this Expo app: Metro wrap, imitor.config.json with stand-ins, ignores.
                             Prints every change as a diff; installs nothing. [--dry-run] [--force] [--yes]
   imitor                    build the web preview, run every flow, write the report
+  imitor dev                the app as you edit it, on an iPhone and an Android phone side by side, updated by Fast Refresh:
+                            [--port n] [--workers n] (Metro's transform workers; fewer use less memory)
   imitor build              only build the web preview into <out>/app
   imitor shoot              only run the flows from an existing build
                             [--target ios] runs them in the iOS Simulator instead (macOS, Xcode and Maestro; see the README)
@@ -46,6 +48,7 @@ For agents and scripts (each prints JSON):
   imitor screenshot         one screenshot: --route /x | --flow name  [--device d] [--scheme light|dark] [--full-page] [--name n] [--state s]
   imitor flow               run one flow and report each step: --flow name [--device d] [--scheme s]
   imitor record             record a .webm video of a flow: --flow name [--device d] [--scheme s]
+                            --dev on these three uses the running imitor dev instead of the last build
   imitor problems           problems and stand-ins from the last full run
   imitor mcp                MCP server on stdio, exposing all of the above as tools
 
@@ -65,6 +68,29 @@ export async function main(args) {
     console.log(formatInit(result));
     if (result.stop) process.exitCode = 1;
     return;
+  }
+  if (command === "dev") {
+    const number = (key, fallback, min) => {
+      if (opts[key] === undefined) return fallback;
+      const n = Number(opts[key]);
+      if (opts[key] === true || !Number.isInteger(n) || n < min || n > 65535) throw new Error(`--${key} needs a number, got "${opts[key]}"`);
+      return n;
+    };
+    const port = number("port", 4180, 0);
+    const { startDev } = await import("./dev.mjs");
+    console.log("Starting the app's bundler…");
+    const dev = await startDev(root, { port, workers: number("workers", undefined, 1), log: (line) => console.log(line) }).catch((error) => {
+      throw error.code === "EADDRINUSE" ? new Error(`port ${port} is in use. Try: imitor dev --port ${port + 1}`) : error;
+    });
+    let stopping = false;
+    const stop = () => { stopping = true; dev.close().then(() => process.exit(0)); };
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
+    dev.metro.child.on("exit", () => {
+      if (stopping) return;
+      console.error("The app's bundler stopped."); dev.close().then(() => process.exit(1));
+    });
+    return console.log(`\nImitor dev at ${dev.url} (this machine only; Ctrl+C to stop)`);
   }
   if (command === "app") {
     const port = opts.port === undefined ? 4173 : Number(opts.port);
