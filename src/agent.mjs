@@ -38,6 +38,7 @@ function appDir(root, config) {
 /** The page to open: the last build, or with opts.dev the running `imitor dev`'s bundle for the device's platform. */
 async function openTarget(root, config, opts, device) {
   if (!opts.dev) return serve(appDir(root, config));
+  if (!["ios", "android"].includes(device.platform)) throw new Error(`device "${device.name}" needs "platform": "ios" or "android" in imitor.config.json to be used with the dev option`);
   const dev = runningDev(root, config);
   if (!dev) throw new Error("imitor dev is not running for this app. Start it (npx imitor dev) and leave it running, or leave out the dev option to use the last build.");
   return { url: dev[device.platform === "android" ? "android" : "ios"], close() {} };

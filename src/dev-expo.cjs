@@ -5,6 +5,8 @@
 const path = require("path");
 const { createRequire } = require("module");
 
+globalThis.__imitorOS = "web"; // what src/dev-transformer.cjs makes of EXPO_OS, for pages an app with "server" output renders here
+
 try {
   const fromApp = createRequire(path.join(process.cwd(), "package.json"));
   const config = createRequire(fromApp.resolve("expo/bin/cli"))("@expo/config");

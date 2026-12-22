@@ -76,7 +76,8 @@ test("workersFor: one worker on 8 GB, two on 16 GB, never more than the processo
 
 test("rewrite: EXPO_OS in the app only; safe areas and system fonts everywhere", () => {
   const src = 'if (process.env.EXPO_OS === "ios") {}';
-  assert.match(rewrite(src, "app/a.tsx"), /globalThis\.__imitorOS\|\|"web"/);
+  assert.match(rewrite(src, "app/a.tsx"), /globalThis\.__imitorOS === "ios"/);
+  assert.doesNotThrow(() => new Function(rewrite('const label = "process.env.EXPO_OS";', "app/a.tsx")));
   assert.equal(rewrite(src, "node_modules/expo-router/a.js"), src);
   assert.equal(rewrite(src, "/x/node_modules/expo-router/a.js"), src);
   assert.equal(rewrite("'env(safe-area-inset-top, 4px)'", "app/a.tsx"), "'var(--imitor-safe-area-inset-top, 4px)'");
@@ -89,7 +90,7 @@ test("rewrite: EXPO_OS in the app only; safe areas and system fonts everywhere",
 test("resolver: platform files and React Native's platform parts, for the app's own files and only in a frame's bundle", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "imitor-resolve-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const f of ["icon.tsx", "icon.ios.tsx", "map.web.tsx", "map.native.tsx", "plain.tsx", "only.ios.tsx"]) fs.writeFileSync(path.join(root, f), "");
+  for (const f of ["icon.tsx", "icon.ios.tsx", "map.web.tsx", "map.native.tsx", "plain.tsx", "only.ios.tsx", "both.ios.tsx", "both.ios.js", "both.native.tsx"]) fs.writeFileSync(path.join(root, f), "");
   const resolve = (_context, name, platform) => {
     if (!name.startsWith("./")) return { type: "sourceFile", filePath: `/x/node_modules/${name}/index.js` };
     for (const s of [`.${platform}`, ""]) if (fs.existsSync(path.join(root, `${name}${s}.tsx`))) return { type: "sourceFile", filePath: path.join(root, `${name}${s}.tsx`) };
@@ -103,6 +104,7 @@ test("resolver: platform files and React Native's platform parts, for the app's 
   assert.equal(file("./map", "android"), "map.native.tsx");
   assert.equal(file("./plain", "ios"), "plain.tsx");
   assert.equal(file("./only", "ios"), "only.ios.tsx");
+  assert.equal(file("./both", "ios"), "both.ios.tsx");
   assert.throws(() => file("./only", "android"), /cannot resolve/);
 
   assert.match(ask("react-native", "ios"), /shims[\\/]dev[\\/]react-native\.js$/);

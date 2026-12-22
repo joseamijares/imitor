@@ -194,7 +194,7 @@ async function startMetro(root, { workers, log }) {
 export function devicesFor(config, platform) {
   const known = Object.entries(DEVICES).map(([name, d]) => ({ name, ...d }));
   const all = [...config.devices, ...known.filter((d) => !config.devices.some((c) => c.name === d.name))];
-  return all.filter((d) => (d.platform || "ios") === platform).map((d) => ({ name: d.name, width: d.width, height: d.height, insets: d.insets || { top: 0, bottom: 0 }, cutout: d.cutout || null }));
+  return all.filter((d) => d.platform === platform).map((d) => ({ name: d.name, width: d.width, height: d.height, insets: d.insets || { top: 0, bottom: 0 }, cutout: d.cutout || null }));
 }
 
 /** Where a running `imitor dev` for this app is, or null. */
@@ -236,7 +236,7 @@ export async function startDev(root, { port = 4180, workers = workersFor(os.tota
       const route = req.url.split("?")[0];
       const send = (value) => res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(value));
       if (route === "/api/dev") return send(info);
-      if (route === "/api/memory") return send({ metro: metro.pid ? await treeMemory(metro.pid) : null });
+      if (route === "/api/memory") return send({ metro: metro?.pid ? await treeMemory(metro.pid) : null });
       const page = { "/": "dev/index.html", "/dev.js": "dev/dev.js", "/dev.css": "dev/dev.css", "/app.css": "app/app.css", "/icon.svg": "app/assets/imitor-icon-32.svg" }[route];
       return page ? sendFile(res, here(`./${page}`)) : res.writeHead(404).end("not found");
     });

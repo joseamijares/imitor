@@ -114,7 +114,7 @@ Each phone runs its own bundle of the app, made for its platform:
 | Dialogs | `Alert`, `Alert.prompt`, `ActionSheetIOS` | `Alert`, `ToastAndroid` |
 | Also | `PlatformColor` for common system colours; common SF Symbols drawn with Ionicons (marked as a stand-in) | A Back button that reaches `BackHandler` |
 
-This applies to your app's own files. Packages in `node_modules` still run their web build, except React Navigation's headers, which use each platform's sizes and alignment. The two phones keep separate storage. The app starts from the top-level `state` and `seed` in `imitor.config.json`, and your stand-ins apply. An `.ios` file that imports a package with no web build fails to bundle until that package has a [stand-in](#stand-ins).
+A custom device needs `"platform": "ios"` or `"android"` to appear here. This applies to your app's own files. Packages in `node_modules` still run their web build, except React Navigation's headers, which use each platform's sizes and alignment. The two phones keep separate storage. The app starts from the top-level `state` and `seed` in `imitor.config.json`, and your stand-ins apply. An `.ios` file that imports a package with no web build fails to bundle until that package has a [stand-in](#stand-ins).
 
 It is still an imitation: the app runs as a web page. The "What differs from a phone" button lists what to check on a real one.
 

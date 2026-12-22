@@ -82,10 +82,14 @@ export async function main(args) {
     const dev = await startDev(root, { port, workers: number("workers", undefined, 1), log: (line) => console.log(line) }).catch((error) => {
       throw error.code === "EADDRINUSE" ? new Error(`port ${port} is in use. Try: imitor dev --port ${port + 1}`) : error;
     });
-    const stop = () => dev.close().then(() => process.exit(0));
+    let stopping = false;
+    const stop = () => { stopping = true; dev.close().then(() => process.exit(0)); };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
-    dev.metro.child.on("exit", () => { console.error("The app's bundler stopped."); dev.close().then(() => process.exit(1)); });
+    dev.metro.child.on("exit", () => {
+      if (stopping) return;
+      console.error("The app's bundler stopped."); dev.close().then(() => process.exit(1));
+    });
     return console.log(`\nImitor dev at ${dev.url} (this machine only; Ctrl+C to stop)`);
   }
   if (command === "app") {

@@ -11,7 +11,9 @@ const DIGITS = ["123", "456", "789", " 0⌫"];
 const saved = (() => { try { return JSON.parse(localStorage.getItem("imitor.dev") || "{}"); } catch { return {}; } })();
 const save = () => { try { localStorage.setItem("imitor.dev", JSON.stringify(saved)); } catch { /* storage blocked */ } };
 
-const info = await fetch("/api/dev").then((r) => r.json());
+let info;
+// A tab left open from an earlier run can load before Metro is up.
+while (!(info = await fetch("/api/dev").then((r) => r.json()))) await new Promise((ok) => setTimeout(ok, 500));
 document.title = `${info.name} · Imitor dev`;
 $("name").textContent = info.name;
 saved.scheme = saved.scheme || info.schemes[0] || "light";

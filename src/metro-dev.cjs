@@ -38,7 +38,8 @@ function platformSibling(filePath, variant) {
   for (const suffix of [variant, "native"]) {
     for (const e of new Set([ext, ".tsx", ".ts", ".jsx", ".js"])) {
       const candidate = `${base}.${suffix}${e}`;
-      if (candidate !== filePath && fs.existsSync(candidate)) return candidate;
+      if (candidate === filePath) return null;
+      if (fs.existsSync(candidate)) return candidate;
     }
   }
   return null;
@@ -79,7 +80,6 @@ function resolveForDevice(context, moduleName, platform, resolve) {
   return sibling ? { type: "sourceFile", filePath: sibling } : found;
 }
 
-/** Route every file through src/dev-transformer.cjs, which hands over to the app's own transformer. */
 function devTransformer(config) {
   const upstream = config.transformer && config.transformer.babelTransformerPath;
   if (!upstream) return config.transformer;

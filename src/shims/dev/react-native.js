@@ -20,6 +20,7 @@ const Platform = {
   select: (choices) => (has(choices, OS) ? choices[OS] : has(choices, "native") ? choices.native : choices.default),
 };
 
+const keyboardListeners = new Set();
 const Keyboard = {
   isVisible: () => Boolean(device.keyboard && device.keyboard.height),
   metrics: () => (device.keyboard && device.keyboard.height ? device.keyboardEvent().endCoordinates : undefined),
@@ -28,9 +29,13 @@ const Keyboard = {
   addListener(name, listener) {
     // Android has no "will" events.
     const heard = !(OS === "android" && /Will/.test(name)) && device.onKeyboard ? device.onKeyboard(name, listener) : () => {};
-    return { remove: heard };
+    const entry = { name, remove: heard };
+    keyboardListeners.add(entry);
+    return { remove() { heard(); keyboardListeners.delete(entry); } };
   },
-  removeAllListeners() {},
+  removeAllListeners(name) {
+    for (const entry of keyboardListeners) if (entry.name === name) { entry.remove(); keyboardListeners.delete(entry); }
+  },
 };
 
 /** React Native's own component, which React Native Web leaves out: it makes room for the keyboard. */
@@ -63,7 +68,7 @@ const dialog = (options) => (device.dialog ? device.dialog(options) : undefined)
 const Alert = {
   alert(title, message, buttons, options = {}) {
     const list = buttons && buttons.length ? buttons : [{ text: "OK" }];
-    dialog({ kind: "alert", title, message, buttons: OS === "android" ? list.slice(0, 3) : list, cancelable: OS === "android" && options.cancelable !== false, onDismiss: options.onDismiss });
+    dialog({ kind: "alert", title, message, buttons: OS === "android" ? list.slice(0, 3) : list, cancelable: OS === "android" && options.cancelable === true, onDismiss: options.onDismiss });
   },
   prompt(title, message, callbackOrButtons, type = "plain-text", defaultValue = "") {
     if (OS !== "ios") return; // iOS only, as in React Native
@@ -85,15 +90,22 @@ const ToastAndroid = {
   showWithGravityAndOffset: (message, duration) => ToastAndroid.show(message, duration),
 };
 
-let statusBar = { barStyle: "default", hidden: false };
-const setStatusBar = (next) => {
-  statusBar = { ...statusBar, ...next };
-  if (device.statusBar) device.statusBar(statusBar);
-};
+// As in React Native: mounted <StatusBar>s and pushed entries stack over the values set by calls, the newest winning.
+let statusBase = { barStyle: "default", hidden: false };
+let statusStack = [];
+const given = ({ barStyle, hidden }) => ({ ...(barStyle ? { barStyle } : {}), ...(hidden === undefined || hidden === null ? {} : { hidden }) });
+const showStatusBar = () => device.statusBar && device.statusBar(Object.assign({}, statusBase, ...statusStack));
+const setStatusBar = (next) => { statusBase = { ...statusBase, ...next }; showStatusBar(); };
+const pushStatus = (props) => { const entry = given(props); statusStack.push(entry); showStatusBar(); return entry; };
+const popStatus = (entry) => { statusStack = statusStack.filter((e) => e !== entry); showStatusBar(); };
+const replaceStatus = (old, props) => { const entry = given(props); statusStack = statusStack.map((e) => (e === old ? entry : e)); showStatusBar(); return entry; };
 function StatusBar({ barStyle, hidden }) {
+  const entry = React.useRef(null);
   React.useEffect(() => {
-    setStatusBar({ ...(barStyle ? { barStyle } : {}), ...(hidden === undefined ? {} : { hidden }) });
-  }, [barStyle, hidden]);
+    entry.current = pushStatus({});
+    return () => popStatus(entry.current);
+  }, []);
+  React.useEffect(() => { entry.current = replaceStatus(entry.current, { barStyle, hidden }); }, [barStyle, hidden]);
   return null;
 }
 Object.assign(StatusBar, {
@@ -103,9 +115,9 @@ Object.assign(StatusBar, {
   setBackgroundColor() {},
   setTranslucent() {},
   setNetworkActivityIndicatorVisible() {},
-  pushStackEntry: (props) => (setStatusBar(props), props),
-  popStackEntry() {},
-  replaceStackEntry: (_old, props) => (setStatusBar(props), props),
+  pushStackEntry: pushStatus,
+  popStackEntry: popStatus,
+  replaceStackEntry: replaceStatus,
 });
 
 // Android's back button (the Back control under the frame) goes through these, newest first.
@@ -119,7 +131,9 @@ const BackHandler = {
 
 // Semantic colours are custom properties that frame.js defines for both appearances.
 const PlatformColor = (...names) => names.reduceRight((fallback, name) => `var(--imitor-color-${String(name).replace(/[^a-zA-Z0-9]+/g, "-")}, ${fallback})`, "currentcolor");
-const DynamicColorIOS = ({ light, dark }) => (device.scheme && device.scheme() === "dark" ? dark : light);
+// light-dark() follows the page's color-scheme, which frame.js sets. React Native Web passes a colour through untouched
+// only when it starts with "var(", so it is the fallback of a property that is never set.
+const DynamicColorIOS = ({ light, dark }) => `var(--imitor-dynamic, light-dark(${light}, ${dark}))`;
 const PermissionsAndroid = {
   PERMISSIONS: new Proxy({}, { get: (_t, k) => (typeof k === "string" ? `android.permission.${k}` : undefined) }),
   RESULTS: { GRANTED: "granted", DENIED: "denied", NEVER_ASK_AGAIN: "never_ask_again" },

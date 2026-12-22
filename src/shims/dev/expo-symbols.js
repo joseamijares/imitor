@@ -29,11 +29,11 @@ const GLYPHS = {
   "sun.max.fill": "sunny", moon: "moon-outline", "moon.fill": "moon", globe: "globe-outline", link: "link", folder: "folder-outline", "folder.fill": "folder",
 };
 
-exports.SymbolView = function SymbolView({ name, size = 24, tintColor = "#007AFF", style, fallback, ...rest }) {
+exports.SymbolView = function SymbolView({ name, size = 24, tintColor = "#007AFF", style, fallback, weight, scale, type, colors, resizeMode, animationSpec, ...rest }) {
   const symbol = name && typeof name === "object" ? name.ios : name;
   const glyph = Ionicons && Ionicons.glyphMap && GLYPHS[symbol];
   const label = `SF Symbol ${symbol}`;
-  const mark = { dataSet: { imitorStub: "sf-symbol" }, accessibilityLabel: rest.accessibilityLabel || label };
+  const mark = { ...rest, dataSet: { imitorStub: "sf-symbol" }, accessibilityLabel: rest.accessibilityLabel || label };
   const box = [{ width: size, height: size, alignItems: "center", justifyContent: "center" }, style];
   if (glyph) return React.createElement(View, { ...mark, style: box }, React.createElement(Ionicons, { name: glyph, size, color: tintColor }));
   if (fallback) return fallback;
