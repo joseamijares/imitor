@@ -7,8 +7,8 @@ stand-ins, drives it in headless Chromium, and writes a page of screenshots.
 Use it to review layout, copy, colours and flows on a machine or CI runner
 with Node and Chromium. Keep a real phone for the final device check.
 
-The web preview is available on npm as `imitor@0.1.0`. The project has used
-the web workflow on two Expo SDK 54 apps. The GitHub source also includes an early
+The web preview is available on npm as `imitor@0.2.0`. The project has used
+the web workflow on two Expo SDK 54 apps. The package also includes an early
 [local iOS Simulator target](#run-the-flows-in-the-ios-simulator-early).
 
 Site: [imitor.dev](https://imitor.dev) · Live demo: [imitor.dev/demo](https://imitor.dev/demo/)
@@ -100,7 +100,7 @@ Other commands: `imitor dev` ([Develop with live phones](#develop-with-live-phon
 npx imitor dev            # http://127.0.0.1:4180 (or --port n)
 ```
 
-`imitor dev` shows the app as you edit it, on an iPhone and an Android phone side by side in your browser. Save a file and both update through Fast Refresh, keeping the app's state. Nothing boots: there is no iOS Simulator, Android emulator, Xcode or native build, only Expo's own dev server (Metro) and a browser tab. It needs an Expo app with `imitor init` done, and is newer than the published `imitor@0.1.0`: run it from a checkout of this repository.
+`imitor dev` shows the app as you edit it, on an iPhone and an Android phone side by side in your browser. Save a file and both update through Fast Refresh, keeping the app's state. Nothing boots: there is no iOS Simulator, Android emulator, Xcode or native build, only Expo's own dev server (Metro) and a browser tab. It needs an Expo app with `imitor init` done, and `imitor` 0.2.0 or later.
 
 Each phone runs its own bundle of the app, made for its platform:
 
@@ -388,7 +388,7 @@ It builds the preview, runs every flow, prints a verdict and exits non-zero when
 
 `--no-build` reuses the last build, and `--json` prints the verdict as JSON. On GitHub Actions it also writes a job summary, step outputs and error annotations.
 
-The default gate checks the web preview. A failure tells you which browser flow needs attention before you start a native build. The source CLI can gate an existing iOS Simulator build with `gate --target ios`.
+The default gate checks the web preview. A failure tells you which browser flow needs attention before you start a native build. The CLI can gate an existing iOS Simulator build with `gate --target ios`.
 
 ### GitHub Actions
 
@@ -483,9 +483,9 @@ The web preview leaves out the following parts of a native app. `imitor dev` cov
 
 ## Run the flows in the iOS Simulator (early)
 
-The source CLI can run a flow against a simulator build of your app, capture named screenshots and report failed steps. Use `imitor app` to review the run. Optional videos are saved as MP4 files in the run’s `screens/` folder for playback outside the review interface.
+The CLI can run a flow against a simulator build of your app, capture named screenshots and report failed steps. Use `imitor app` to review the run. Optional videos are saved as MP4 files in the run’s `screens/` folder for playback outside the review interface.
 
-This is an early local target. The published npm package `imitor@0.1.0` runs the web preview. To try iOS, use a checkout of this repository, Node 20 or later, and a Mac with Xcode and an installed iOS simulator runtime. Install [Maestro](https://maestro.dev) and Java 17, then build your app for the simulator or use a copy already installed there. With Homebrew, the tooling command is `brew install openjdk@17 mobile-dev-inc/tap/maestro`.
+This is an early local target. To try iOS, use `imitor` 0.2.0 or later, Node 20 or later, and a Mac with Xcode and an installed iOS simulator runtime. Install [Maestro](https://maestro.dev) and Java 17, then build your app for the simulator or use a copy already installed there. With Homebrew, the tooling command is `brew install openjdk@17 mobile-dev-inc/tap/maestro`.
 
 Add this to `imitor.config.json`:
 
@@ -513,15 +513,13 @@ Add this to `imitor.config.json`:
 | `video` | Record an `.mp4` of each flow. Default `false`. |
 | `launchWaitMs` | How long to wait after launch before the first step. Default `2500`. |
 
-From **your app’s directory**, set `IMITOR_SOURCE` to the absolute path of your Imitor checkout. Install the checkout’s dependencies once, then run its CLI against your app:
+From **your app’s directory**, with `imitor` installed:
 
 ```sh
-IMITOR_SOURCE="/absolute/path/to/imitor"
-npm ci --prefix "$IMITOR_SOURCE"
-node "$IMITOR_SOURCE/bin/imitor.mjs" shoot --target ios
+npx imitor shoot --target ios
 ```
 
-To run the flows and get a gate verdict, use `node "$IMITOR_SOURCE/bin/imitor.mjs" gate --target ios` from that directory. The iOS target supports taps, text entry, waits, scrolling, named shots and deep links for apps with a configured URL scheme. Use a physical device for hardware behaviour and performance.
+To run the flows and get a gate verdict, use `npx imitor gate --target ios`. The iOS target supports taps, text entry, waits, scrolling, named shots and deep links for apps with a configured URL scheme. Use a physical device for hardware behaviour and performance.
 
 What it does not do yet:
 
