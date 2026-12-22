@@ -4,11 +4,12 @@ import { checkSecrets } from "./secrets.mjs";
 
 export const IOS_RENDERER = "the native app in the iOS Simulator";
 
+// insets (status bar, and home indicator or gesture bar) and cutout are used by `imitor dev`. The Pixel's are approximate.
 export const DEVICES = {
-  "iphone-16": { width: 393, height: 852, scale: 2, platform: "ios" },
-  "iphone-se": { width: 375, height: 667, scale: 2, platform: "ios" },
-  "pixel-9": { width: 412, height: 915, scale: 2, platform: "android" },
-  "small-android": { width: 360, height: 640, scale: 2, platform: "android" },
+  "iphone-16": { width: 393, height: 852, scale: 2, platform: "ios", insets: { top: 59, bottom: 34 }, cutout: "island" },
+  "iphone-se": { width: 375, height: 667, scale: 2, platform: "ios", insets: { top: 20, bottom: 0 } },
+  "pixel-9": { width: 412, height: 915, scale: 2, platform: "android", insets: { top: 48, bottom: 24 }, cutout: "camera" },
+  "small-android": { width: 360, height: 640, scale: 2, platform: "android", insets: { top: 24, bottom: 24 } },
 };
 
 export const NOT_COVERED = [
@@ -18,6 +19,16 @@ export const NOT_COVERED = [
   "Entering/layout animations (web lays these out differently)",
   "Anything replaced by a stand-in (listed per shot)",
   "iOS widgets, Live Activities, watch, Android widgets and notifications",
+];
+
+/** What `imitor dev` still does not show, though it draws safe areas, the keyboard and alerts and runs platform files. */
+export const NOT_COVERED_DEV = [
+  "Native navigation bars, tab bars, transitions and gestures: the app's JavaScript versions are drawn instead",
+  "Speed: this computer's browser runs the app, not a phone's Hermes and GPU",
+  "SF Symbols, Liquid Glass, blur and other system materials",
+  "iOS text on a computer that is not a Mac (San Francisco is only on Macs); Android text in scripts other than Latin",
+  "The keyboard's exact height and keys; it is a drawing, so type with your own",
+  "Native modules without a web build, permissions, camera, notifications and widgets",
 ];
 
 /** Built-in kinds that run the real library on the web, so what they show is genuine; every other kind is a stand-in. */

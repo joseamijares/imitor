@@ -111,21 +111,22 @@ return real(query)}})()</script>`;
 
 /**
  * Add the media override to the top of <head>, and with `boot` (the kinds whose libraries must load first: "sqljs",
- * "canvaskit"; true means ["sqljs"]) put the app's scripts behind the boot loader.
+ * "canvaskit"; true means ["sqljs"]) put the app's scripts behind the boot loader. `appScript(src)` tells the app's scripts
+ * from others: the default knows an exported build's. `media: false` leaves the override out.
  */
-export function patchHtml(html, { boot = true } = {}) {
+export function patchHtml(html, { boot = true, appScript = (src) => src.includes("/_expo/"), media = true } = {}) {
   let out = html;
   const kinds = boot === true ? ["sqljs"] : (boot || []).filter((k) => BOOT[k]);
   if (kinds.length) {
     const scripts = [];
     const stripped = html.replace(/<script\b[^>]*\bsrc="([^"]+)"[^>]*><\/script>/g, (tag, src) => {
-      if (!src.includes("/_expo/")) return tag;
+      if (!appScript(src)) return tag;
       scripts.push(src);
       return "";
     });
     if (scripts.length) out = stripped.replace("</body>", `${bootLoader(scripts, kinds)}</body>`);
   }
-  if (out.includes(MEDIA_MARKER)) return out;
+  if (!media || out.includes(MEDIA_MARKER)) return out;
   return /<head[^>]*>/i.test(out) ? out.replace(/<head[^>]*>/i, (m) => m + MEDIA_OVERRIDE) : MEDIA_OVERRIDE + out;
 }
 

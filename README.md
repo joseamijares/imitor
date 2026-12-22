@@ -92,7 +92,39 @@ These are the steps `imitor init` takes. Do them by hand if you prefer, or when 
 
    `imitor build` runs `expo export --platform web` with your environment, so `EXPO_PUBLIC_*` values are inlined into the build as usual. If the app needs them to start (a backend URL, a public key), pass harmless placeholders for that command rather than real ones, for example `EXPO_PUBLIC_API_URL=http://127.0.0.1:9 npx imitor build`; the app then sees an unreachable backend.
 
-Other commands: `imitor init`, `imitor build`, `imitor shoot` (reuse the last build), `imitor serve` (click around by hand), `imitor app` (the review interface), `imitor export` (the interface as a static site), `imitor gate`, `imitor comment` and `imitor publish-shots` ([Gate your native builds](#gate-your-native-builds)), `imitor push` (uploads a run to an Imitor Cloud instance; in development). `npx imitor --help` lists every command and option.
+Other commands: `imitor dev` ([Develop with live phones](#develop-with-live-phones)), `imitor init`, `imitor build`, `imitor shoot` (reuse the last build), `imitor serve` (click around by hand), `imitor app` (the review interface), `imitor export` (the interface as a static site), `imitor gate`, `imitor comment` and `imitor publish-shots` ([Gate your native builds](#gate-your-native-builds)), `imitor push` (uploads a run to an Imitor Cloud instance; in development). `npx imitor --help` lists every command and option.
+
+## Develop with live phones
+
+```bash
+npx imitor dev            # http://127.0.0.1:4180 (or --port n)
+```
+
+`imitor dev` shows the app as you edit it, on an iPhone and an Android phone side by side in your browser. Save a file and both update through Fast Refresh, keeping the app's state. Nothing boots: there is no iOS Simulator, Android emulator, Xcode or native build, only Expo's own dev server (Metro) and a browser tab. It needs an Expo app with `imitor init` done, and is newer than the published `imitor@0.1.0`: run it from a checkout of this repository.
+
+Each phone runs its own bundle of the app, made for its platform:
+
+| | iPhone | Android phone |
+| --- | --- | --- |
+| `Platform.OS`, `Platform.select`, `process.env.EXPO_OS` | `ios` | `android` |
+| Files picked | `.ios`, then `.native`, then what the web build uses | `.android`, then `.native`, then what the web build uses |
+| Safe areas (`react-native-safe-area-context`, `SafeAreaView`) | Status bar or Dynamic Island, home indicator | Status bar, gesture bar |
+| System font | San Francisco, on a Mac | Roboto (Latin scripts) |
+| Keyboard | Covers the app; `Keyboard` events and `KeyboardAvoidingView` work | Shrinks the window |
+| Dialogs | `Alert`, `Alert.prompt`, `ActionSheetIOS` | `Alert`, `ToastAndroid` |
+| Also | `PlatformColor` for common system colours; common SF Symbols drawn with Ionicons (marked as a stand-in) | A Back button that reaches `BackHandler` |
+
+This applies to your app's own files. Packages in `node_modules` still run their web build, except React Navigation's headers, which use each platform's sizes and alignment. The two phones keep separate storage. The app starts from the top-level `state` and `seed` in `imitor.config.json`, and your stand-ins apply. An `.ios` file that imports a package with no web build fails to bundle until that package has a [stand-in](#stand-ins).
+
+It is still an imitation: the app runs as a web page. The "What differs from a phone" button lists what to check on a real one.
+
+### Memory
+
+The simulator is what `imitor dev` leaves out; Metro runs either way. The page shows how much memory Metro is using. To keep it low, Imitor starts one transform worker on a computer with 8 GB of memory and two with 16 GB (`--workers n` changes it), and leaves out the server rendering that Expo does for web apps with `"output": "static"`. Show one phone instead of both and the other is unloaded.
+
+### Agents
+
+While `imitor dev` runs, `imitor screenshot`, `imitor flow` and `imitor record` take `--dev` (`dev: true` in the MCP tools). They then use the app as it is on disk, with no build, and as iOS or Android according to `--device`.
 
 ## For agents
 
@@ -439,7 +471,7 @@ This follows the EAS Workflows syntax but has not been run on EAS. Check how you
 
 ## What it does not show
 
-The web preview leaves out the following parts of a native app.
+The web preview leaves out the following parts of a native app. `imitor dev` covers some of them (platform code paths, safe areas, a drawn keyboard); runs, the gate and the pull-request comment do not.
 
 - Native navigation chrome, transitions and gestures
 - Keyboard behaviour
@@ -509,7 +541,7 @@ What it does not do yet:
 ## Roadmap
 
 - Text size and language controls in the live preview (device, scheme and motion are there)
-- "Pretend iOS / Android" mode so platform-specific styles render
+- The platform behaviour of `imitor dev` in runs and the gate too
 - Android widget and notification renders on a plain JVM
 - Bare React Native (no Expo) adapter
 - Apple surfaces on a macOS runner

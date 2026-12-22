@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dev · Imitor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/dev.css">
+  <script type="module" src="/dev.js"></script>
+</head>
+<body>
+  <header class="dev-bar">
+    <img src="/icon.svg" width="24" height="24" alt=""><h1 id="name">Imitor</h1>
+    <div class="seg" role="group" aria-label="Platforms" id="show">
+      <button type="button" data-value="ios">iOS</button><button type="button" data-value="both">Both</button><button type="button" data-value="android">Android</button>
+    </div>
+    <div class="seg" role="group" aria-label="Appearance" id="scheme">
+      <button type="button" data-value="light">Light</button><button type="button" data-value="dark">Dark</button>
+    </div>
+    <span class="dev-space"></span>
+    <span class="mono dev-memory" id="memory" title="Memory used by the bundler (Metro) and its workers"></span>
+    <button type="button" class="btn btn-secondary" id="limits" aria-expanded="false" aria-controls="limits-panel">What differs from a phone</button>
+  </header>
+  <main class="dev-stage" id="stage"></main>
+  <aside class="dev-limits" id="limits-panel" hidden></aside>
+</body>
+</html>

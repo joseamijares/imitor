@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DEVICES, fidelityOf, loadConfig } from "./config.mjs";
+import { runningDev } from "./dev.mjs";
 import { serve } from "./serve.mjs";
 import { publicStep, refuseSecretRefs, scrub, typedValues } from "./secrets.mjs";
 import { assertBooted, doStep, firstLine, loadPlaywright, settle, shotOptions, visibleStandIns, watchDialogs } from "./shoot.mjs";
@@ -34,15 +35,23 @@ function appDir(root, config) {
   return dir;
 }
 
+/** The page to open: the last build, or with opts.dev the running `imitor dev`'s bundle for the device's platform. */
+async function openTarget(root, config, opts, device) {
+  if (!opts.dev) return serve(appDir(root, config));
+  const dev = runningDev(root, config);
+  if (!dev) throw new Error("imitor dev is not running for this app. Start it (npx imitor dev) and leave it running, or leave out the dev option to use the last build.");
+  return { url: dev[device.platform === "android" ? "android" : "ios"], close() {} };
+}
+
 /**
- * Open the built preview in a fresh browser context, set up for `flow` (its state, seed and clock), and hand the page to
+ * Open the preview in a fresh browser context, set up for `flow` (its state, seed and clock), and hand the page to
  * `task`. The result carries the flow's state info and any seed problems.
  */
 async function withPage(root, config, opts, flow, task) {
   const { chromium } = loadPlaywright(root);
   const device = resolveDevice(config, opts.device);
   const scheme = opts.scheme || config.schemes[0];
-  const server = await serve(appDir(root, config));
+  const server = await openTarget(root, config, opts, device);
   const browser = await chromium.launch();
   const errors = [];
   const dialogs = [];
@@ -59,6 +68,7 @@ async function withPage(root, config, opts, flow, task) {
       ...(opts.videoDir ? { recordVideo: { dir: opts.videoDir, size: { width: device.width, height: device.height } } } : {}),
     });
     const setup = await prepareContext(context, flow);
+    if (opts.dev && device.insets) await context.addInitScript((insets) => { try { sessionStorage.setItem("imitor-device", JSON.stringify({ insets })); } catch {} }, device.insets);
     const page = await context.newPage();
     const hide = typedValues(config, opts.steps);
     page.on("pageerror", (e) => errors.push(firstLine(e.message, hide)));
@@ -69,7 +79,7 @@ async function withPage(root, config, opts, flow, task) {
     await context.close(); // flushes the video file
     const { after, state, seeded, clock } = stateInfo(flow);
     // Error messages, page errors and dialogs can echo what was typed: take every secret value out of the result.
-    return scrub({ ...result, device: device.name, scheme, after, state, seeded, clock, ...("passed" in result ? { passed: result.passed && !seedErrors.length } : {}), seedErrors, pageErrors: [...new Set(errors)], dialogs }, hide);
+    return scrub({ ...result, source: opts.dev ? "dev" : "build", device: device.name, scheme, after, state, seeded, clock, ...("passed" in result ? { passed: result.passed && !seedErrors.length } : {}), seedErrors, pageErrors: [...new Set(errors)], dialogs }, hide);
   } finally {
     await browser.close();
     server.close();
@@ -237,5 +247,5 @@ export function readProblems(root) {
 /** Flows, devices and schemes an agent can ask for. */
 export function describe(root) {
   const config = loadConfig(root);
-  return { flows: config.flows.map((f) => ({ name: f.name, start: f.start || (f.after ? null : "/"), steps: (f.steps || []).length, shots: (f.steps || []).filter((s) => s.shot).map((s) => s.shot), ...stateInfo(f), secrets: flowSecrets(config, f) })), devices: [...new Set([...config.devices.map((d) => d.name), ...Object.keys(DEVICES)])], schemes: ["light", "dark"], standIns: config.shims, fidelity: Object.fromEntries(Object.entries(config.shims).map(([module, kind]) => [module, fidelityOf(kind)])), built: fs.existsSync(path.resolve(root, config.out, "app", "index.html")) };
+  return { flows: config.flows.map((f) => ({ name: f.name, start: f.start || (f.after ? null : "/"), steps: (f.steps || []).length, shots: (f.steps || []).filter((s) => s.shot).map((s) => s.shot), ...stateInfo(f), secrets: flowSecrets(config, f) })), devices: [...new Set([...config.devices.map((d) => d.name), ...Object.keys(DEVICES)])], schemes: ["light", "dark"], standIns: config.shims, fidelity: Object.fromEntries(Object.entries(config.shims).map(([module, kind]) => [module, fidelityOf(kind)])), built: fs.existsSync(path.resolve(root, config.out, "app", "index.html")), dev: runningDev(root, config)?.url ?? null };
 }

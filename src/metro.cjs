@@ -3,6 +3,7 @@
 //   module.exports = require("imitor/metro").withImitor(config);
 const fs = require("fs");
 const path = require("path");
+const { devTransformer, resolveForDevice } = require("./metro-dev.cjs");
 
 const SHIM_DIR = fs.realpathSync(path.join(__dirname, "shims"));
 const BUILT_IN = {
@@ -38,6 +39,8 @@ function withImitor(config, options = {}) {
   const previous = config.resolver && config.resolver.resolveRequest;
   const anchor = path.join(projectRoot, "package.json");
 
+  const dev = process.env.IMITOR_DEV === "1";
+
   const resolveRequest = (context, moduleName, platform) => {
     const next = previous || context.resolveRequest;
     if (platform === "web") {
@@ -48,13 +51,15 @@ function withImitor(config, options = {}) {
     }
     // Stand-ins live outside the app; resolve their imports as if from the app.
     if (!moduleName.startsWith(".") && context.originModulePath && context.originModulePath.startsWith(SHIM_DIR)) {
-      return next({ ...context, originModulePath: anchor }, moduleName, platform);
+      const fromApp = (_context, name, os) => next({ ...context, originModulePath: anchor }, name, os);
+      return dev ? resolveForDevice(context, moduleName, platform, fromApp) : fromApp(context, moduleName, platform);
     }
-    return next(context, moduleName, platform);
+    return dev ? resolveForDevice(context, moduleName, platform, next) : next(context, moduleName, platform);
   };
 
   return {
     ...config,
+    ...(dev ? { transformer: devTransformer(config) } : {}),
     watchFolders: [...(config.watchFolders || []), SHIM_DIR],
     resolver: { ...config.resolver, resolveRequest },
   };
