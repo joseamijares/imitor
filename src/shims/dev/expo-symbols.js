@@ -2,7 +2,7 @@
 // Ionicons glyph (when the app has @expo/vector-icons), any other as an outlined box with the symbol's name as its
 // label. Both are marked as a stand-in.
 const React = require("react");
-const { View } = require("react-native-web");
+const { StyleSheet, View } = require("react-native-web");
 const vector = require("@expo/vector-icons/Ionicons");
 const Ionicons = vector && (vector.default || vector);
 
@@ -29,7 +29,11 @@ const GLYPHS = {
   "sun.max.fill": "sunny", moon: "moon-outline", "moon.fill": "moon", globe: "globe-outline", link: "link", folder: "folder-outline", "folder.fill": "folder",
 };
 
-exports.SymbolView = function SymbolView({ name, size = 24, tintColor = "#007AFF", style, fallback, weight, scale, type, colors, resizeMode, animationSpec, ...rest }) {
+exports.SymbolView = function SymbolView({ name, size: given, tintColor = "#007AFF", style, fallback, weight, scale, type, colors, resizeMode, animationSpec, ...rest }) {
+  const { width, height } = StyleSheet.flatten(style) || {};
+  // Without a size the symbol fills the view it is given.
+  const sides = [width, height].filter((n) => typeof n === "number");
+  const size = given || (sides.length ? Math.min(...sides) : 24);
   const symbol = name && typeof name === "object" ? name.ios : name;
   const glyph = Ionicons && Ionicons.glyphMap && GLYPHS[symbol];
   const label = `SF Symbol ${symbol}`;

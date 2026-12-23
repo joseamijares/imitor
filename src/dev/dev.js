@@ -12,8 +12,8 @@ const saved = (() => { try { return JSON.parse(localStorage.getItem("imitor.dev"
 const save = () => { try { localStorage.setItem("imitor.dev", JSON.stringify(saved)); } catch { /* storage blocked */ } };
 
 let info;
-// A tab left open from an earlier run can load before Metro is up.
-while (!(info = await fetch("/api/dev").then((r) => r.json()))) await new Promise((ok) => setTimeout(ok, 500));
+// A tab left open from an earlier run can load before Metro is up, or while the server restarts.
+while (!(info = await fetch("/api/dev").then((r) => r.json()).catch(() => null))) await new Promise((ok) => setTimeout(ok, 500));
 document.title = `${info.name} · Imitor dev`;
 $("name").textContent = info.name;
 saved.scheme = saved.scheme || info.schemes[0] || "light";

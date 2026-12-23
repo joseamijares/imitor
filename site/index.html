@@ -50,7 +50,6 @@
           <clipPath id="screenClip"><rect x="-122" y="-264.5" width="244" height="529" rx="28"/></clipPath>
           <clipPath id="codeClip"><rect x="-130" y="-272.5" width="260" height="545" rx="34"/></clipPath>
         </defs>
-        <!-- The app: a solid slab with its own code on it. -->
         <g transform="translate(480 576) matrix(0.866 0.5 -0.866 0.5 0 0)"><rect x="-130" y="-272.5" width="260" height="545" rx="34" fill="var(--slab-shade)"/></g>
         <g transform="translate(480 560) matrix(0.866 0.5 -0.866 0.5 0 0)">
           <rect x="-130" y="-272.5" width="260" height="545" rx="34" fill="var(--slab)" stroke="var(--slab-edge)" stroke-width="1.2"/>
@@ -67,7 +66,6 @@
           </g>
           <rect x="-110" y="-207" width="210" height="1.4" fill="var(--color-warn)" class="after"/>
         </g>
-        <!-- The imitation: the shot, lifted off the app into a dashed copy. -->
         <g class="ghost">
           <g transform="translate(480 300) matrix(0.866 0.5 -0.866 0.5 0 0)">
             <rect x="-130" y="-272.5" width="260" height="545" rx="34" fill="var(--color-bg)"/>
@@ -78,10 +76,8 @@
             <rect class="dashed" x="-130" y="-272.5" width="260" height="545" rx="34" fill="none" stroke="var(--color-ghost)" stroke-width="2.4" stroke-dasharray="9 8" stroke-linecap="round"/>
           </g>
         </g>
-        <!-- The link: the Skia import in the code becomes the stand-in tile on the imitation. -->
         <path class="link" d="M660 452 L559 192" fill="none" stroke="var(--color-warn)" stroke-width="1.2"/>
         <circle class="link" cx="660" cy="452" r="3" fill="var(--color-ghost)"/>
-        <!-- Labels -->
         <g class="after">
           <g fill="none" stroke-width="1">
             <path d="M558.8 191.5 L420 66 H392" stroke="var(--color-warn)" stroke-dasharray="4 3"/>

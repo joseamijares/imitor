@@ -1,6 +1,6 @@
 {
   "name": "imitor",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "See a React Native / Expo app's UI without a simulator: web-rendered screens in device frames, screenshots, and a report page.",
   "keywords": [
     "react-native",

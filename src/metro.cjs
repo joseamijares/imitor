@@ -40,11 +40,12 @@ function withImitor(config, options = {}) {
   const anchor = path.join(projectRoot, "package.json");
 
   const dev = process.env.IMITOR_DEV === "1";
+  const standInFor = (moduleName) => names.find((n) => moduleName === n || moduleName.startsWith(n + "/"));
 
   const resolveRequest = (context, moduleName, platform) => {
     const next = previous || context.resolveRequest;
     if (platform === "web") {
-      const hit = names.find((n) => moduleName === n || moduleName.startsWith(n + "/"));
+      const hit = standInFor(moduleName);
       const filePath = hit && shimPath(projectRoot, shims[hit]);
       // A stand-in that imports the module it replaces (to wrap or re-export parts of it) gets the real one.
       if (filePath && context.originModulePath !== filePath) return { type: "sourceFile", filePath };
@@ -52,9 +53,9 @@ function withImitor(config, options = {}) {
     // Stand-ins live outside the app; resolve their imports as if from the app.
     if (!moduleName.startsWith(".") && context.originModulePath && context.originModulePath.startsWith(SHIM_DIR)) {
       const fromApp = (_context, name, os) => next({ ...context, originModulePath: anchor }, name, os);
-      return dev ? resolveForDevice(context, moduleName, platform, fromApp) : fromApp(context, moduleName, platform);
+      return dev ? resolveForDevice(context, moduleName, platform, fromApp, standInFor) : fromApp(context, moduleName, platform);
     }
-    return dev ? resolveForDevice(context, moduleName, platform, next) : next(context, moduleName, platform);
+    return dev ? resolveForDevice(context, moduleName, platform, next, standInFor) : next(context, moduleName, platform);
   };
 
   return {

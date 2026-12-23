@@ -7,7 +7,7 @@ stand-ins, drives it in headless Chromium, and writes a page of screenshots.
 Use it to review layout, copy, colours and flows on a machine or CI runner
 with Node and Chromium. Keep a real phone for the final device check.
 
-The web preview is available on npm as `imitor@0.2.0`. The project has used
+The web preview is available on npm as `imitor@0.2.1`. The project has used
 the web workflow on two Expo SDK 54 apps. The package also includes an early
 [local iOS Simulator target](#run-the-flows-in-the-ios-simulator-early).
 
@@ -107,20 +107,21 @@ Each phone runs its own bundle of the app, made for its platform:
 | | iPhone | Android phone |
 | --- | --- | --- |
 | `Platform.OS`, `Platform.select`, `process.env.EXPO_OS` | `ios` | `android` |
-| Files picked | `.ios`, then `.native`, then what the web build uses | `.android`, then `.native`, then what the web build uses |
-| Safe areas (`react-native-safe-area-context`, `SafeAreaView`) | Status bar or Dynamic Island, home indicator | Status bar, gesture bar |
+| Files picked | `.ios`, then `.native`, then the plain file | `.android`, then `.native`, then the plain file |
+| Safe areas (`react-native-safe-area-context`, `SafeAreaView`, Unistyles) | Status bar or Dynamic Island, home indicator | Status bar, gesture bar |
 | System font | San Francisco, on a Mac | Roboto (Latin scripts) |
 | Keyboard | Covers the app; `Keyboard` events and `KeyboardAvoidingView` work | Shrinks the window |
+| Expo Router's native tabs | A drawing of iOS 26's floating tab bar | A drawing of the Material 3 navigation bar |
 | Dialogs | `Alert`, `Alert.prompt`, `ActionSheetIOS` | `Alert`, `ToastAndroid` |
-| Also | `PlatformColor` for common system colours; common SF Symbols drawn with Ionicons (marked as a stand-in) | A Back button that reaches `BackHandler` |
+| Also | `PlatformColor` for common system colours; common SF Symbols drawn with Ionicons (marked as a stand-in) | A Back button that closes a `Modal`, then reaches `BackHandler`, then goes back in the app |
 
-A custom device needs `"platform": "ios"` or `"android"` to appear here. This applies to your app's own files. Packages in `node_modules` still run their web build, except React Navigation's headers, which use each platform's sizes and alignment. The two phones keep separate storage. The app starts from the top-level `state` and `seed` in `imitor.config.json`, and your stand-ins apply. An `.ios` file that imports a package with no web build fails to bundle until that package has a [stand-in](#stand-ins).
+A custom device needs `"platform": "ios"` or `"android"` to appear here. This applies to your app's own files. Packages in `node_modules` still run their web build, except React Navigation's headers, which use each platform's sizes and alignment. The two phones keep separate storage and history. The app starts from the top-level `state` and `seed` in `imitor.config.json`, and your stand-ins apply. Where your app has a `.web` file because the phone's one needs a package with native code and no web build, the phones show the `.web` file and the terminal says so; give that package a [stand-in](#stand-ins) to see the phone's file. With no `.web` file to use instead, such a package fails to bundle until it has a stand-in.
 
 It is still an imitation: the app runs as a web page. The "What differs from a phone" button lists what to check on a real one.
 
 ### Memory
 
-The simulator is what `imitor dev` leaves out; Metro runs either way. The page shows how much memory Metro is using. To keep it low, Imitor starts one transform worker on a computer with 8 GB of memory and two with 16 GB (`--workers n` changes it), and leaves out the server rendering that Expo does for web apps with `"output": "static"`. Show one phone instead of both and the other is unloaded.
+The simulator is what `imitor dev` leaves out; Metro runs either way. The page shows how much memory Metro is using. To keep it low, Imitor starts one transform worker on a computer with 8 GB of memory and two with 16 GB (`--workers n` changes it), and leaves out the server rendering that Expo does for web apps with `"output": "static"`, or with `"server"` when the app has no API routes, middleware or data loaders. Show one phone instead of both and the other is unloaded.
 
 ### Agents
 

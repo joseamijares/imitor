@@ -41,21 +41,31 @@
   };
   var systemDark = window.matchMedia ? window.matchMedia.call(window, "(prefers-color-scheme: dark)") : { matches: false };
   var scheme = function () { return S.scheme || (systemDark.matches ? "dark" : "light"); };
-  var FACE = "@font-face{font-family:'Imitor Roboto';font-weight:100 900;font-display:block;";
+  function roboto(name) {
+    var face = "@font-face{font-family:'" + name + "';font-weight:100 900;font-display:block;", from = "src:url(/__imitor_dev/fonts/roboto-latin-";
+    return face + from + "wght-normal.woff2)}" + face + "font-style:italic;" + from + "wght-italic.woff2)}" +
+      face + from + "ext-wght-normal.woff2);unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0}";
+  }
   var FONTS = os === "android"
-    ? FACE + "src:url(/__imitor_dev/fonts/roboto-latin-wght-normal.woff2)}" + FACE + "font-style:italic;src:url(/__imitor_dev/fonts/roboto-latin-wght-italic.woff2)}" +
-      FACE + "src:url(/__imitor_dev/fonts/roboto-latin-ext-wght-normal.woff2);unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0}"
-    : "";
+    ? roboto("Imitor Roboto") + roboto("Roboto") + roboto("normal") // "normal" is Android's name for the system font
+    : "@font-face{font-family:ui-monospace;src:local('SF Mono'),local('SFMono-Regular'),local('Menlo'),local('Menlo-Regular'),local('DejaVu Sans Mono'),local('Liberation Mono')}" +
+      "@font-face{font-family:ui-serif;src:local('New York'),local('NewYork-Regular'),local('Times New Roman')}" +
+      "@font-face{font-family:ui-rounded;src:local('SF Pro Rounded'),local('SFProRounded-Regular'),local('Helvetica Neue'),local('Arial'),local('Liberation Sans')}"; // Chrome knows none of Apple's names
   var sheet = document.createElement("style");
   sheet.textContent = FONTS + "*{scrollbar-width:none}*::-webkit-scrollbar{display:none}html,body{overscroll-behavior:none}";
   root.appendChild(sheet);
   root.style.setProperty("--imitor-system-font", os === "android" ? "'Imitor Roboto'" : "-apple-system");
+  var insetsWere = null;
+  function bottomInset() { return os === "android" && keyboard.height ? 0 : S.insets.bottom; }
   function applyInsets() {
-    var bottom = os === "android" && keyboard.height ? 0 : S.insets.bottom;
     root.style.setProperty("--imitor-safe-area-inset-top", S.insets.top + "px");
-    root.style.setProperty("--imitor-safe-area-inset-bottom", bottom + "px");
+    root.style.setProperty("--imitor-safe-area-inset-bottom", bottomInset() + "px");
     root.style.setProperty("--imitor-safe-area-inset-left", "0px");
     root.style.setProperty("--imitor-safe-area-inset-right", "0px");
+    var now = S.insets.top + "," + bottomInset() + "," + keyboard.height;
+    if (now === insetsWere) return;
+    insetsWere = now;
+    window.dispatchEvent(new Event("resize")); // libraries that read the insets in JavaScript read them again
   }
   function applyScheme() {
     var i = scheme() === "dark" ? 1 : 0;
@@ -179,11 +189,53 @@
   }
   function toast(text, ms) { var l = layer(); l.shadow.appendChild(make("div", "toast", text)); setTimeout(function () { l.host.remove(); }, ms); }
 
+  /* ---------- History: a browser tab keeps one for all its frames, so each phone gets its own here ---------- */
+  function ownHistory() {
+    var replace = history.replaceState.bind(history), kept = null;
+    try { kept = JSON.parse(get("imitor-history")); } catch (e) { /* start again */ }
+    var H = kept && kept.entries && kept.entries[kept.at] && kept.entries[kept.at].url === location.href ? kept : { at: 0, entries: [{ state: history.state, url: location.href }] };
+    function keep() { try { put("imitor-history", JSON.stringify(H)); } catch (e) { /* a state that is not JSON: lost on reload */ } }
+    function go(by) {
+      by = Number(by) || 0;
+      if (!by) return location.reload();
+      setTimeout(function () { // as in a browser: the page hears of it later
+        var entry = H.entries[H.at + by], from = location.href;
+        if (!entry) return;
+        H.at += by;
+        replace(entry.state, "", entry.url);
+        keep();
+        window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+        if (from.split("#")[0] === entry.url.split("#")[0] && from !== entry.url) window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: from, newURL: entry.url }));
+      }, 0);
+    }
+    history.replaceState = function (state, title, to) {
+      replace(state, title, to);
+      H.entries[H.at] = { state: history.state, url: location.href };
+      keep();
+    };
+    history.pushState = function (state, title, to) {
+      replace(state, title, to);
+      H.entries = H.entries.slice(0, ++H.at).concat({ state: history.state, url: location.href });
+      keep();
+    };
+    history.go = go;
+    history.back = function () { go(-1); };
+    history.forward = function () { go(1); };
+    Object.defineProperty(history, "length", { configurable: true, get: function () { return H.entries.length; } });
+    keep();
+  }
+  if (framed) ownHistory();
+
   /* ---------- Android's back ---------- */
   var backs = [];
+  /** An open Modal of React Native Web's, which it mounts outside the app's root and closes on Escape. */
+  function openModal() {
+    return Array.prototype.some.call(document.querySelectorAll('[aria-modal="true"]'), function (n) { return !n.closest("#root") && n.getClientRects().length > 0; });
+  }
   function goBack() {
     var top = open[open.length - 1];
     if (top) { if (top.cancel) top.cancel(); return; }
+    if (openModal()) { document.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true })); return; }
     for (var i = backs.length - 1; i >= 0; i--) if (backs[i]()) return;
     history.back();
   }
@@ -191,6 +243,7 @@
   window.__imitorDevice = {
     platform: os, insets: S.insets, keyboard: keyboard, keyboardEvent: keyboardEvent, scheme: scheme, dialog: dialog, toast: toast,
     dismissDialog: function () { if (open.length) open[open.length - 1].close(); },
+    unistylesInsets: function () { return { top: S.insets.top, bottom: bottomInset(), left: 0, right: 0, ime: os === "ios" ? keyboard.height : 0 }; },
     statusBar: function (s) { post({ imitor: "status-bar", style: s.barStyle, hidden: !!s.hidden }); },
     onKeyboard: function (name, fn) { var l = { name: name, fn: fn }; listeners.push(l); return function () { listeners = listeners.filter(function (x) { return x !== l; }); }; },
     onBack: function (fn) { backs.push(fn); return function () { backs = backs.filter(function (x) { return x !== fn; }); }; }

@@ -23,7 +23,8 @@ export const NOT_COVERED = [
 
 /** What `imitor dev` still does not show, though it draws safe areas, the keyboard and alerts and runs platform files. */
 export const NOT_COVERED_DEV = [
-  "Native navigation bars, tab bars, transitions and gestures: the app's JavaScript versions are drawn instead",
+  "Native navigation bars, transitions and gestures: the app's JavaScript versions are drawn instead",
+  "Expo Router's native tab bar: a drawing, without the space iOS adds under a scrolling screen for it",
   "Speed: this computer's browser runs the app, not a phone's Hermes and GPU",
   "SF Symbols, Liquid Glass, blur and other system materials",
   "iOS text on a computer that is not a Mac (San Francisco is only on Macs); Android text in scripts other than Latin",

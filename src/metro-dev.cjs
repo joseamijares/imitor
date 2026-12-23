@@ -3,6 +3,7 @@
 // to the resolver as context.customResolverOptions.imitor. Both bundles share one transform cache.
 const fs = require("fs");
 const path = require("path");
+const { needsNative } = require("./web-support.cjs");
 
 const DEV_SHIMS = path.join(fs.realpathSync(path.join(__dirname, "shims")), "dev");
 const FACADES = {
@@ -22,8 +23,11 @@ function facadeFor(moduleName) {
   return REPLACED.has(m[1]) ? path.join(DEV_SHIMS, "exports", `${m[1]}.js`) : null;
 }
 // Libraries that are drawn in JavaScript on every platform and pick their metrics by Platform.OS (header height, title
-// alignment). Other libraries keep Platform.OS === "web": they would reach for native modules otherwise.
-const PLATFORM_LIBRARIES = /[\\/]node_modules[\\/]@react-navigation[\\/]elements[\\/]/;
+// alignment). Other libraries keep Platform.OS === "web": they would reach for native modules otherwise. Recent Expo
+// Router versions carry their own copy of the headers.
+const PLATFORM_LIBRARIES = /[\\/]node_modules[\\/](?:@react-navigation[\\/]elements|expo-router[\\/]build[\\/]react-navigation[\\/]elements)[\\/]/;
+const NATIVE_TABS = /[\\/]node_modules[\\/]expo-router[\\/]build[\\/]native-tabs[\\/]/;
+const EXPO_FONT = /[\\/]node_modules[\\/]expo-font[\\/]/;
 const inPackages = (file) => /[\\/]node_modules[\\/]/.test(file);
 
 const variantOf = (context) => {
@@ -31,13 +35,19 @@ const variantOf = (context) => {
   return v === "ios" || v === "android" ? v : null;
 };
 
-/** The `.ios` / `.android` / `.native` sibling of an app file, as the phone's bundler would pick, or null. */
-function platformSibling(filePath, variant) {
+/**
+ * The file a phone's bundler would pick instead of `filePath`, which the web resolution found for `moduleName`, in
+ * Metro's order: for each extension the platform's file, the .native one, then the plain one. Null for no other file.
+ */
+function phoneFile(filePath, moduleName, variant, sourceExts = ["ts", "tsx", "js", "jsx"]) {
   const ext = path.extname(filePath);
-  const base = filePath.slice(0, -ext.length).replace(/\.(web|ios|android|native)$/, "");
-  for (const suffix of [variant, "native"]) {
-    for (const e of new Set([ext, ".tsx", ".ts", ".jsx", ".js"])) {
-      const candidate = `${base}.${suffix}${e}`;
+  const named = path.basename(moduleName);
+  // The import names this very file (./theme.css, ./map.web), so a phone gets it too.
+  if (/\.(web|ios|android|native)$/.test(named) || named === path.basename(filePath) || !sourceExts.includes(ext.slice(1))) return null;
+  const base = filePath.slice(0, -ext.length).replace(/\.web$/, "");
+  for (const e of sourceExts) {
+    for (const suffix of [`.${variant}`, ".native", ""]) {
+      const candidate = `${base}${suffix}.${e}`;
       if (candidate === filePath) return null;
       if (fs.existsSync(candidate)) return candidate;
     }
@@ -45,8 +55,39 @@ function platformSibling(filePath, variant) {
   return null;
 }
 
-/** Resolve for a device frame. `resolve` is the ordinary resolution. Outside a frame's bundle nothing changes. */
-function resolveForDevice(context, moduleName, platform, resolve) {
+const IMPORT = /(?:\bfrom|\bimport|\brequire\(|\bimport\()\s*["']([^"'\n]+)["']/g;
+const NATIVE_CALL = /\b(requireNativeModule|requireOptionalNativeModule|requireNativeView|requireNativeViewManager|requireNativeComponent|codegenNativeComponent|TurboModuleRegistry)\b/;
+/** What stops `file` from running in a browser: a native package it imports that has no stand-in, or a native call. */
+function nativeNeed(context, file, resolve, hasStandIn) {
+  const source = fs.readFileSync(file, "utf8").replace(/\b(?:import|export)\s+type\b[^;"']*["'][^"'\n]+["']/g, "");
+  const call = NATIVE_CALL.exec(source);
+  if (call) return call[1];
+  for (const [, name] of source.matchAll(IMPORT)) {
+    if (/^[.#/]/.test(name) || facadeFor(name) || hasStandIn(name)) continue;
+    const pkg = name.split("/").slice(0, name.startsWith("@") ? 2 : 1).join("/");
+    let found;
+    try {
+      found = resolve({ ...context, originModulePath: file }, name, "web");
+    } catch {
+      return name;
+    }
+    const at = found.filePath ? found.filePath.lastIndexOf(path.join("node_modules", pkg) + path.sep) : -1;
+    if (at >= 0 && needsNative(pkg, found.filePath.slice(0, at + path.join("node_modules", pkg).length))) return name;
+  }
+  return null;
+}
+
+const told = new Set();
+function tell(message) {
+  if (!told.has(message)) console.warn(message);
+  told.add(message);
+}
+
+/**
+ * Resolve for a device frame. `resolve` is the ordinary resolution and `hasStandIn(name)` whether imitor.config.json
+ * replaces that module. Outside a frame's bundle nothing changes.
+ */
+function resolveForDevice(context, moduleName, platform, resolve, hasStandIn = () => false) {
   const variant = platform === "web" ? variantOf(context) : null;
   const origin = context.originModulePath || "";
   if (!variant) return resolve(context, moduleName, platform);
@@ -63,6 +104,14 @@ function resolveForDevice(context, moduleName, platform, resolve) {
   if (facade) return { type: "sourceFile", filePath: facade };
   if (app && moduleName === "expo-status-bar") return { type: "sourceFile", filePath: FACADES[moduleName] };
   if (app && moduleName === "expo-symbols" && variant === "ios") return { type: "sourceFile", filePath: FACADES[moduleName] };
+  if (NATIVE_TABS.test(origin)) {
+    if (moduleName === "./NativeTabsView") return { type: "sourceFile", filePath: path.join(DEV_SHIMS, "native-tabs-view.js") };
+    if (/IconConverter$/.test(moduleName)) {
+      const converter = path.join(path.dirname(origin), `${moduleName}.${variant}.js`);
+      if (fs.existsSync(converter)) return { type: "sourceFile", filePath: converter };
+    }
+  }
+  if (EXPO_FONT.test(origin) && moduleName === "./ExpoFontUtils") return { type: "sourceFile", filePath: path.join(DEV_SHIMS, "expo-font-utils.js") };
   if (!app) return resolve(context, moduleName, platform);
   let found;
   try {
@@ -76,8 +125,17 @@ function resolveForDevice(context, moduleName, platform, resolve) {
     }
   }
   if (found.type !== "sourceFile" || inPackages(found.filePath) || !path.isAbsolute(found.filePath)) return found;
-  const sibling = platformSibling(found.filePath, variant);
-  return sibling ? { type: "sourceFile", filePath: sibling } : found;
+  const file = phoneFile(found.filePath, moduleName, variant, context.sourceExts);
+  if (!file) return found;
+  // An app often has a .web file because the phone's one cannot run in a browser.
+  if (/\.web\.\w+$/.test(found.filePath)) {
+    const need = nativeNeed(context, file, resolve, hasStandIn);
+    if (need) {
+      tell(`Imitor shows ${path.basename(found.filePath)} instead of ${path.basename(file)}, which needs ${need} (native code). A stand-in for it in imitor.config.json changes that.`);
+      return found;
+    }
+  }
+  return { type: "sourceFile", filePath: file };
 }
 
 function devTransformer(config) {
@@ -87,4 +145,4 @@ function devTransformer(config) {
   return { ...config.transformer, babelTransformerPath: path.join(__dirname, "dev-transformer.cjs") };
 }
 
-module.exports = { resolveForDevice, devTransformer, platformSibling };
+module.exports = { resolveForDevice, devTransformer };

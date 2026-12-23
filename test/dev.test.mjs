@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
@@ -77,7 +78,10 @@ test("workersFor: one worker on 8 GB, two on 16 GB, never more than the processo
 test("rewrite: EXPO_OS in the app only; safe areas and system fonts everywhere", () => {
   const src = 'if (process.env.EXPO_OS === "ios") {}';
   assert.match(rewrite(src, "app/a.tsx"), /globalThis\.__imitorOS === "ios"/);
-  assert.doesNotThrow(() => new Function(rewrite('const label = "process.env.EXPO_OS";', "app/a.tsx")));
+  const label = 'const label = "process.env.EXPO_OS";';
+  assert.equal(rewrite(label, "app/a.tsx"), label);
+  assert.match(rewrite("<Text>Don't {process.env.EXPO_OS === 'ios'}</Text>", "app/a.tsx"), /globalThis\.__imitorOS/);
+  assert.match(rewrite(src, "/x/node_modules/expo-router/build/SafeAreaProvider.js"), /__imitorOS/);
   assert.equal(rewrite(src, "node_modules/expo-router/a.js"), src);
   assert.equal(rewrite(src, "/x/node_modules/expo-router/a.js"), src);
   assert.equal(rewrite("'env(safe-area-inset-top, 4px)'", "app/a.tsx"), "'var(--imitor-safe-area-inset-top, 4px)'");
@@ -87,16 +91,34 @@ test("rewrite: EXPO_OS in the app only; safe areas and system fonts everywhere",
   assert.equal(rewrite("const env = 'env'", "app/a.tsx"), "const env = 'env'");
 });
 
+test("rewrite: Unistyles gets the frame's insets, and hears when they change", () => {
+  const dir = "/x/node_modules/react-native-unistyles/lib/module/web";
+  const runtime = new Function("globalThis", `return ({ ${rewrite("get insets() {\n return {\n top: 0,\n ime: 0\n };\n }", `${dir}/runtime.js`)} }).insets`);
+  assert.deepEqual(runtime({ __imitorDevice: { unistylesInsets: () => ({ top: 59 }) } }), { top: 59 });
+  assert.deepEqual(runtime({}), { top: 0, ime: 0 });
+  const heard = [];
+  let resized;
+  const listener = rewrite("window.addEventListener('resize', () => this.emitChange(N.Dep.Dimensions));", `${dir}/listener.js`);
+  new Function("window", "N", listener).call({ emitChange: (d) => heard.push(d) }, { addEventListener: (_name, fn) => { resized = fn; } }, { Dep: { Dimensions: 6, Insets: 9, Ime: 14 } });
+  resized();
+  assert.deepEqual(heard, [6, 9, 14]);
+});
+
 test("resolver: platform files and React Native's platform parts, for the app's own files and only in a frame's bundle", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "imitor-resolve-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const f of ["icon.tsx", "icon.ios.tsx", "map.web.tsx", "map.native.tsx", "plain.tsx", "only.ios.tsx", "both.ios.tsx", "both.ios.js", "both.native.tsx"]) fs.writeFileSync(path.join(root, f), "");
+  for (const f of ["icon.tsx", "icon.ios.tsx", "map.web.tsx", "map.native.tsx", "plain.tsx", "only.ios.tsx", "both.ios.tsx", "both.ios.js", "both.native.tsx", "menu.tsx", "menu.web.tsx", "order.ts", "order.ios.js", "order.web.tsx", "photo.web.tsx", "stats.web.tsx", "module.web.tsx"]) fs.writeFileSync(path.join(root, f), "");
+  fs.mkdirSync(path.join(root, "node_modules/leaf-map/ios"), { recursive: true });
+  fs.writeFileSync(path.join(root, "photo.tsx"), 'import Map from "leaf-map";');
+  fs.writeFileSync(path.join(root, "stats.tsx"), 'import type { Region } from "leaf-map";');
+  fs.writeFileSync(path.join(root, "module.tsx"), 'export default requireNativeModule("Leaf");');
   const resolve = (_context, name, platform) => {
+    if (name === "leaf-map") return { type: "sourceFile", filePath: path.join(root, "node_modules/leaf-map/index.js") };
     if (!name.startsWith("./")) return { type: "sourceFile", filePath: `/x/node_modules/${name}/index.js` };
     for (const s of [`.${platform}`, ""]) if (fs.existsSync(path.join(root, `${name}${s}.tsx`))) return { type: "sourceFile", filePath: path.join(root, `${name}${s}.tsx`) };
     throw new Error(`cannot resolve ${name}`);
   };
-  const ask = (name, variant, { platform = "web", origin = path.join(root, "app.tsx") } = {}) => resolveForDevice({ originModulePath: origin, customResolverOptions: { imitor: variant } }, name, platform, resolve).filePath;
+  const ask = (name, variant, { platform = "web", origin = path.join(root, "app.tsx"), hasStandIn } = {}) => resolveForDevice({ originModulePath: origin, customResolverOptions: { imitor: variant }, sourceExts: ["ts", "tsx", "js", "json"] }, name, platform, resolve, hasStandIn).filePath;
   const file = (name, variant, opts) => path.basename(ask(name, variant, opts));
   assert.equal(file("./icon", "ios"), "icon.ios.tsx");
   assert.equal(file("./icon", "android"), "icon.tsx");
@@ -106,6 +128,16 @@ test("resolver: platform files and React Native's platform parts, for the app's 
   assert.equal(file("./only", "ios"), "only.ios.tsx");
   assert.equal(file("./both", "ios"), "both.ios.tsx");
   assert.throws(() => file("./only", "android"), /cannot resolve/);
+  assert.equal(file("./menu", "ios"), "menu.tsx", "a phone never sees the website's version");
+  assert.equal(file("./menu", undefined), "menu.web.tsx");
+  assert.equal(file("./menu.web", "ios"), "menu.web.tsx", "asked for by name");
+  assert.equal(file("./order", "ios"), "order.ts", "Metro tries every platform for one extension, then the next extension");
+  const warned = t.mock.method(console, "warn", () => {});
+  assert.equal(file("./photo", "ios"), "photo.web.tsx", "the phone's file needs a native package");
+  assert.match(warned.mock.calls[0].arguments[0], /photo\.web\.tsx instead of photo\.tsx, which needs leaf-map/);
+  assert.equal(file("./photo", "ios", { hasStandIn: (name) => name === "leaf-map" }), "photo.tsx");
+  assert.equal(file("./stats", "ios"), "stats.tsx", "a type is not a need");
+  assert.equal(file("./module", "ios"), "module.web.tsx");
 
   assert.match(ask("react-native", "ios"), /shims[\\/]dev[\\/]react-native\.js$/);
   assert.match(ask("react-native-web/dist/exports/Platform", "ios"), /exports[\\/]Platform\.js$/);
@@ -114,8 +146,44 @@ test("resolver: platform files and React Native's platform parts, for the app's 
   const inLibrary = { origin: "/x/node_modules/some-library/index.js" };
   assert.match(ask("react-native", "ios", inLibrary), /node_modules/, "libraries keep the web's Platform");
   assert.match(ask("react-native", "ios", { origin: "/x/node_modules/@react-navigation/elements/lib/Header.js" }), /shims/);
+  const router = "/x/node_modules/expo-router/build";
+  assert.match(ask("react-native", "ios", { origin: `${router}/react-navigation/elements/Header/Header.js` }), /shims/);
+  assert.match(ask("./NativeTabsView", "ios", { origin: `${router}/native-tabs/NativeBottomTabsNavigator.js` }), /shims[\\/]dev[\\/]native-tabs-view\.js$/);
   assert.match(ask("expo-symbols", "ios"), /shims/);
   assert.match(ask("expo-symbols", "android"), /node_modules/);
+});
+
+test("dev-expo.cjs: listens on this computer only, and skips server rendering unless the app has server code", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "imitor-expo-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const write = (file, text) => { fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); fs.writeFileSync(path.join(root, file), text); };
+  write("package.json", "{}");
+  write("node_modules/@expo/config/index.js", 'exports.getConfig = () => ({ exp: { web: { output: process.env.OUTPUT } } });');
+  write("app/index.tsx", "export default () => null;");
+  write("node_modules/expo/bin/cli.js", `
+    const net = require("net"), { getConfig } = require("@expo/config");
+    const out = { output: getConfig().exp.web.output, hosts: [] };
+    const calls = [[0], [0, () => {}], [0, undefined], [0, "::"], [{ port: 0 }], [{ port: 0, host: "0.0.0.0" }], [0, "localhost"]];
+    (async () => {
+      for (const args of calls) await new Promise((ok) => { const s = net.createServer(); s.once("listening", () => { out.hosts.push(s.address().address); s.close(ok); }); s.listen(...args); });
+      console.log(JSON.stringify(out));
+    })();`);
+  write("node_modules/expo/package.json", JSON.stringify({ name: "expo", exports: { "./bin/cli": "./bin/cli.js" } }));
+  const run = (output) => {
+    const done = spawnSync(process.execPath, ["--require", require.resolve("../src/dev-expo.cjs"), "node_modules/expo/bin/cli.js"], { cwd: root, encoding: "utf8", env: { ...process.env, OUTPUT: output } });
+    assert.equal(done.status, 0, done.stderr);
+    return JSON.parse(done.stdout);
+  };
+  const first = run("static");
+  assert.equal(first.output, "single");
+  assert.equal(first.hosts.length, 7);
+  for (const host of first.hosts) assert.match(host, /^(127\.0\.0\.1|::1)$/);
+  assert.equal(run("server").output, "single");
+  write("app/plants/[id].tsx", "export async function loader() {}");
+  assert.equal(run("server").output, "server", "a data loader");
+  write("app/plants/[id].tsx", "export default () => null;");
+  write("app/api/water+api.ts", "export function GET() {}");
+  assert.equal(run("server").output, "server", "an API route");
 });
 
 test("startDev: each platform on its own origin, asking Metro for its own bundle; dev.json while it runs", async (t) => {
@@ -208,6 +276,48 @@ test("the page: two phones, appearance without a reload, keyboard, alerts, one p
   await page.locator("#show").getByRole("button", { name: "iOS" }).click();
   assert.equal(await page.locator(".android iframe").getAttribute("src"), "about:blank");
   await ios.getByText("loads 1").waitFor();
+});
+
+// A page that moves through its history as a router does, and shows a modal as React Native Web does.
+const ROUTER = `
+const root = document.getElementById("root"), where = document.createElement("p");
+const say = () => { where.textContent = "at " + location.pathname + " state " + (history.state && history.state.id) + " of " + history.length; };
+root.append(where);
+for (const [name, act] of [["Push", () => { history.pushState({ id: history.length }, "", "/plant-" + history.length); say(); }], ["Modal", () => {
+  const modal = document.createElement("div"); modal.setAttribute("aria-modal", "true"); modal.textContent = "modal open"; document.body.append(modal);
+  const close = (e) => { if (e.key === "Escape") { modal.remove(); document.removeEventListener("keyup", close); } }; document.addEventListener("keyup", close);
+}]]) { const b = document.createElement("button"); b.textContent = name; b.onclick = act; root.append(b); }
+addEventListener("popstate", say);
+say();`;
+
+test("Back: each phone has its own history, which a reload keeps, and an open modal closes first", { skip: !hasPlaywright && "playwright is not installed" }, async (t) => {
+  const { dev } = await fixture(t, { bundle: ROUTER });
+  const { chromium } = require("playwright");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(dev.url, { waitUntil: "domcontentloaded" });
+  const ios = page.frameLocator(".ios iframe"), android = page.frameLocator(".android iframe");
+  const back = () => page.getByRole("button", { name: "Back" }).click();
+  await android.getByRole("button", { name: "Push" }).click();
+  await android.getByRole("button", { name: "Push" }).click();
+  await ios.getByRole("button", { name: "Push" }).click();
+  await android.getByText("at /plant-2 state 2 of 3").waitFor();
+  await android.getByRole("button", { name: "Modal" }).click();
+  await android.getByText("modal open").waitFor();
+  await back();
+  await android.getByText("modal open").waitFor({ state: "detached" });
+  await android.getByText("at /plant-2 state 2").waitFor();
+  await back();
+  await android.getByText("at /plant-1 state 1").waitFor();
+  await page.locator(".android").getByRole("button", { name: "Reload" }).click();
+  await android.getByText("at /plant-1 state 1 of 3").waitFor();
+  await back();
+  await android.getByText("at / state null").waitFor();
+  await back();
+  await ios.getByText("at /plant-1 state 1 of 2").waitFor();
+  assert.equal(page.url(), `${dev.url}/`, "Back on the first screen stays here");
 });
 
 test("screenshot with dev: the running dev server's platform and the device's safe areas; an error when there is none", { skip: !hasPlaywright && "playwright is not installed" }, async (t) => {
