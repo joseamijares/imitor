@@ -44,18 +44,19 @@ function needsServer(root, exp) {
 
 try {
   const fromApp = createRequire(path.join(process.cwd(), "package.json"));
-  const config = createRequire(fromApp.resolve("expo/bin/cli"))("@expo/config");
+  const fromExpo = createRequire(fromApp.resolve("expo/bin/cli"));
+  const config = fromExpo("@expo/config");
   const { getConfig } = config;
   let server; // asked once: Expo's server keeps the output it started with
-  Object.defineProperty(config, "getConfig", {
-    configurable: true,
-    enumerable: true,
-    value: (...args) => {
-      const found = getConfig(...args);
-      const output = found.exp && found.exp.web && found.exp.web.output;
-      if (output === "server" && server === undefined) server = needsServer(process.cwd(), found.exp);
-      if (output === "static" || (output === "server" && !server)) found.exp.web = { ...found.exp.web, output: "single" };
-      return found;
-    },
-  });
-} catch {}
+  const forFrames = (...args) => {
+    const found = getConfig(...args);
+    const output = found.exp && found.exp.web && found.exp.web.output;
+    if (output === "server" && server === undefined) server = needsServer(process.cwd(), found.exp);
+    if (output === "static" || (output === "server" && !server)) found.exp.web = { ...found.exp.web, output: "single" };
+    return found;
+  };
+  // A copy in the module's place, because its own getConfig can be a getter that does not allow a new definition.
+  require.cache[fromExpo.resolve("@expo/config")].exports = Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(config), getConfig: { enumerable: true, value: forFrames } });
+} catch (error) {
+  console.warn(`Imitor could not turn off Expo's server rendering, so the first start is slower: ${error.message}`);
+}

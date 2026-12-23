@@ -92,11 +92,11 @@ function resolveForDevice(context, moduleName, platform, resolve, hasStandIn = (
   const origin = context.originModulePath || "";
   if (!variant) return resolve(context, moduleName, platform);
   if (origin.startsWith(DEV_SHIMS)) {
-    if (!moduleName.startsWith("@expo/vector-icons")) return resolve(context, moduleName, platform);
+    if (!/^(@expo\/vector-icons|expo-symbols)/.test(moduleName)) return resolve(context, moduleName, platform);
     try {
       return resolve(context, moduleName, platform);
     } catch {
-      return { type: "empty" }; // optional: symbols are then drawn as labelled boxes
+      return { type: "empty" }; // optional: symbols are then drawn another way
     }
   }
   const app = !inPackages(origin);

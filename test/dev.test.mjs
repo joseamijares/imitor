@@ -151,6 +151,8 @@ test("resolver: platform files and React Native's platform parts, for the app's 
   assert.match(ask("./NativeTabsView", "ios", { origin: `${router}/native-tabs/NativeBottomTabsNavigator.js` }), /shims[\\/]dev[\\/]native-tabs-view\.js$/);
   assert.match(ask("expo-symbols", "ios"), /shims/);
   assert.match(ask("expo-symbols", "android"), /node_modules/);
+  const inShim = { origin: require.resolve("../src/shims/dev/expo-symbols.js") };
+  assert.match(ask("expo-symbols", "ios", inShim), /node_modules/, "the stand-in reaches the real package");
 });
 
 test("dev-expo.cjs: listens on this computer only, and skips server rendering unless the app has server code", (t) => {
@@ -158,7 +160,7 @@ test("dev-expo.cjs: listens on this computer only, and skips server rendering un
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const write = (file, text) => { fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); fs.writeFileSync(path.join(root, file), text); };
   write("package.json", "{}");
-  write("node_modules/@expo/config/index.js", 'exports.getConfig = () => ({ exp: { web: { output: process.env.OUTPUT } } });');
+  write("node_modules/@expo/config/index.js", 'Object.defineProperty(exports, "getConfig", { enumerable: true, get: () => () => ({ exp: { web: { output: process.env.OUTPUT } } }) });');
   write("app/index.tsx", "export default () => null;");
   write("node_modules/expo/bin/cli.js", `
     const net = require("net"), { getConfig } = require("@expo/config");

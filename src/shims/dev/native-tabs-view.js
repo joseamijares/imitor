@@ -4,6 +4,8 @@ const React = require("react");
 const { Image, Pressable, Text, View, useColorScheme } = require("react-native-web");
 const { SymbolView } = require("./expo-symbols.js");
 
+// The navigator looks a pressed tab up by route key up to SDK 57 and by name from SDK 58.
+const KEY = parseInt(require("expo-router/package.json").version, 10) >= 58 ? "name" : "routeKey";
 const h = React.createElement;
 const device = globalThis.__imitorDevice || {};
 const IOS = globalThis.__imitorOS === "ios";
@@ -112,7 +114,7 @@ exports.NativeTabsView = function NativeTabsView(props) {
   const select = (tab) => () => {
     if (props.builder) {
       if (tab !== focused) props.builder.navigation.dispatch({ type: "JUMP_TO", target: props.builder.state.key, payload: { name: tab.name } });
-    } else if ("provenance" in props) props.onTabChange({ selectedKey: tab.routeKey, provenance: props.provenance, isNativeAction: true });
+    } else if ("provenance" in props) props.onTabChange({ selectedKey: tab[KEY], provenance: props.provenance, isNativeAction: true });
     else props.onTabChange(tab.routeKey);
   };
   const mode = focused.options.labelVisibilityMode || props.labelVisibilityMode || "auto";

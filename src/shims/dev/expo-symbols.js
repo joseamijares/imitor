@@ -1,9 +1,10 @@
 // SF Symbols are Apple's and only drawn on Apple devices. In the iOS frame a common symbol is drawn with the closest
-// Ionicons glyph (when the app has @expo/vector-icons), any other as an outlined box with the symbol's name as its
-// label. Both are marked as a stand-in.
+// Ionicons glyph (when the app has @expo/vector-icons), another with the Material Symbol the app names for Android or the
+// web, and any other as an outlined box with the symbol's name as its label. All are marked as a stand-in.
 const React = require("react");
 const { StyleSheet, View } = require("react-native-web");
 const vector = require("@expo/vector-icons/Ionicons");
+const symbols = require("expo-symbols");
 const Ionicons = vector && (vector.default || vector);
 
 const GLYPHS = {
@@ -40,6 +41,8 @@ exports.SymbolView = function SymbolView({ name, size: given, tintColor = "#007A
   const mark = { ...rest, dataSet: { imitorStub: "sf-symbol" }, accessibilityLabel: rest.accessibilityLabel || label };
   const box = [{ width: size, height: size, alignItems: "center", justifyContent: "center" }, style];
   if (glyph) return React.createElement(View, { ...mark, style: box }, React.createElement(Ionicons, { name: glyph, size, color: tintColor }));
+  const material = name && typeof name === "object" && (name.web || name.android);
+  if (material && symbols.SymbolView) return React.createElement(View, { ...mark, style: box }, React.createElement(symbols.SymbolView, { name: { web: material }, size, tintColor, weight }));
   if (fallback) return fallback;
   return React.createElement(View, { ...mark, style: [box, { borderWidth: 1, borderStyle: "dashed", borderColor: tintColor, borderRadius: 4 }] });
 };
