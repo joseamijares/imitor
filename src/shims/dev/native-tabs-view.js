@@ -121,8 +121,10 @@ exports.NativeTabsView = function NativeTabsView(props) {
   const labelled = (tab) => IOS || mode === "labeled" || (mode !== "unlabeled" && (tab === focused || (mode === "auto" && tabs.length <= 3)));
   const button = (tab) => h(Tab, { key: tab.routeKey, props, tab, selected: tab === focused, colors, showLabel: labelled(tab), onPress: select(tab) });
 
-  const screens = h(View, { key: "screens", style: { flex: 1 } }, tabs.map((tab) =>
-    h(View, { key: tab.routeKey, role: "tabpanel", style: [FILL, tab.options.contentStyle, tab !== focused && { display: "none" }] }, tab.contentRenderer())));
+  // Hidden tabs keep their layout, as on a phone: an animation that ends in one still measures the right place.
+  const hidden = { visibility: "hidden", opacity: 0, zIndex: -1, pointerEvents: "none" };
+  const screens = h(View, { key: "screens", style: { flex: 1, zIndex: 0 } }, tabs.map((tab) =>
+    h(View, { key: tab.routeKey, role: "tabpanel", style: [FILL, tab.options.contentStyle, tab !== focused && hidden] }, tab.contentRenderer())));
   if (props.hidden || covered) return h(View, { style: { flex: 1 } }, screens);
 
   if (IOS) {
