@@ -24,13 +24,9 @@ net.Server.prototype.listen = function (...args) {
 // server. A phone does neither, and the frames drop that markup, so Expo is told "single": about half the bundling and
 // memory. "server" stays where the app needs it, for its API routes, middleware or data loaders.
 const SERVER_FILE = /^\+middleware\.[jt]sx?$|\+api\.[jt]sx?$/;
-const LOADER = /\bexport\s+(?:const|(?:async\s+)?function)\s+loader\b|\buseLoaderData\b/;
+const LOADER = /\bexport\s+(?:const|(?:async\s+)?function)\s+loader\b|\bexport\s*\{[^}]*\bloader\b[^}]*\}|\bexport\s*\*\s*from\b|\buseLoaderData\b/;
 function hasServerCode(dir) {
-  let entries = [];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {}
-  return entries.some((e) => {
+  return fs.readdirSync(dir, { withFileTypes: true }).some((e) => {
     const file = path.join(dir, e.name);
     if (e.isDirectory()) return hasServerCode(file);
     return SERVER_FILE.test(e.name) || (/\.[jt]sx?$/.test(e.name) && LOADER.test(fs.readFileSync(file, "utf8")));
@@ -39,7 +35,13 @@ function hasServerCode(dir) {
 function needsServer(root, exp) {
   const router = (exp.extra && exp.extra.router) || {};
   const src = path.join(root, "src", "app");
-  return hasServerCode(router.root ? path.resolve(root, router.root) : fs.existsSync(src) ? src : path.join(root, "app"));
+  const routes = router.root ? path.resolve(root, router.root) : fs.existsSync(src) ? src : path.join(root, "app");
+  if (!fs.existsSync(routes)) return false;
+  try {
+    return hasServerCode(routes);
+  } catch {
+    return true; // unreadable, or changed meanwhile: only a slower start
+  }
 }
 
 try {

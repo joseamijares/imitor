@@ -34,7 +34,7 @@ exports.SymbolView = function SymbolView({ name, size: given, tintColor = "#007A
   const { width, height } = StyleSheet.flatten(style) || {};
   // Without a size the symbol fills the view it is given.
   const sides = [width, height].filter((n) => typeof n === "number");
-  const size = given || (sides.length ? Math.min(...sides) : 24);
+  const size = given ?? (sides.length ? Math.min(...sides) : 24);
   const symbol = name && typeof name === "object" ? name.ios : name;
   const glyph = Ionicons && Ionicons.glyphMap && GLYPHS[symbol];
   const label = `SF Symbol ${symbol}`;

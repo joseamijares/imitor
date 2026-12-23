@@ -48,10 +48,11 @@ function useSource(src) {
   React.useEffect(() => {
     if (!waits) return undefined;
     let on = true;
-    src.then((image) => on && setMade(image), () => {});
+    src.then((image) => on && setMade({ src, image }), () => {});
     return () => { on = false; };
   }, [src, waits]);
-  return waits ? made : src;
+  if (!waits) return src;
+  return made && made.src === src ? made.image : null;
 }
 function Icon({ icon, color, tinted }) {
   const size = IOS ? 28 : 24;
@@ -119,7 +120,7 @@ exports.NativeTabsView = function NativeTabsView(props) {
   };
   const mode = focused.options.labelVisibilityMode || props.labelVisibilityMode || "auto";
   const labelled = (tab) => IOS || mode === "labeled" || (mode !== "unlabeled" && (tab === focused || (mode === "auto" && tabs.length <= 3)));
-  const button = (tab) => h(Tab, { key: tab.routeKey, props, tab, selected: tab === focused, colors, showLabel: labelled(tab), onPress: select(tab) });
+  const button = (tab, shown = tab) => h(Tab, { key: tab.routeKey, props, tab: shown, selected: tab === focused, colors, showLabel: labelled(tab), onPress: select(tab) });
 
   // Hidden tabs keep their layout, as on a phone: an animation that ends in one still measures the right place.
   const hidden = { visibility: "hidden", opacity: 0, zIndex: -1, pointerEvents: "none" };
@@ -134,9 +135,9 @@ exports.NativeTabsView = function NativeTabsView(props) {
     const inset = device.insets ? device.insets.bottom : 34;
     return h(View, { style: { flex: 1 } }, screens,
       h(View, { key: "bar", role: "tablist", pointerEvents: "box-none", style: { position: "absolute", left: 21, right: 21, bottom: inset ? 21 : 8, flexDirection: "row", justifyContent: "center", gap: 8 } },
-        h(View, { style: [glass, { flexGrow: 1, flexShrink: 1, maxWidth: (tabs.length - search.length) * 94 + 9 }] }, tabs.filter((t) => !search.includes(t)).map(button)),
-        search.map((tab) => h(View, { key: tab.routeKey, style: [glass, { width: 62 }] }, button({ ...tab, options: { ...tab.options, title: "", hiddenTitle: tab.options.title || "Search" } })))));
+        h(View, { style: [glass, { flexGrow: 1, flexShrink: 1, maxWidth: (tabs.length - search.length) * 94 + 9 }] }, tabs.filter((t) => !search.includes(t)).map((tab) => button(tab))),
+        search.map((tab) => h(View, { key: tab.routeKey, style: [glass, { width: 62 }] }, button(tab, { ...tab, options: { ...tab.options, title: "", hiddenTitle: tab.options.title || "Search" } })))));
   }
   return h(View, { style: { flex: 1 } }, screens,
-    h(View, { key: "bar", role: "tablist", style: { flexDirection: "row", paddingBottom: "var(--imitor-safe-area-inset-bottom)", backgroundColor: setting(props, focused.options, "backgroundColor", false) || colors.bar } }, tabs.map(button)));
+    h(View, { key: "bar", role: "tablist", style: { flexDirection: "row", paddingBottom: "var(--imitor-safe-area-inset-bottom)", backgroundColor: setting(props, focused.options, "backgroundColor", false) || colors.bar } }, tabs.map((tab) => button(tab))));
 };

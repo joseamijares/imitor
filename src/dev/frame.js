@@ -192,8 +192,10 @@
   /* ---------- History: a browser tab keeps one for all its frames, so each phone gets its own here ---------- */
   function ownHistory() {
     var replace = history.replaceState.bind(history), kept = null;
+    // A copy: the app can change the object that history.state gives it, which must not change the entry.
+    function here() { return { state: structuredClone(history.state), url: location.href }; }
     try { kept = JSON.parse(get("imitor-history")); } catch (e) { /* start again */ }
-    var H = kept && kept.entries && kept.entries[kept.at] && kept.entries[kept.at].url === location.href ? kept : { at: 0, entries: [{ state: history.state, url: location.href }] };
+    var H = kept && kept.entries && kept.entries[kept.at] && kept.entries[kept.at].url === location.href ? kept : { at: 0, entries: [here()] };
     function keep() { try { put("imitor-history", JSON.stringify(H)); } catch (e) { /* a state that is not JSON: lost on reload */ } }
     function go(by) {
       by = Number(by) || 0;
@@ -210,12 +212,12 @@
     }
     history.replaceState = function (state, title, to) {
       replace(state, title, to);
-      H.entries[H.at] = { state: history.state, url: location.href };
+      H.entries[H.at] = here();
       keep();
     };
     history.pushState = function (state, title, to) {
       replace(state, title, to);
-      H.entries = H.entries.slice(0, ++H.at).concat({ state: history.state, url: location.href });
+      H.entries = H.entries.slice(0, ++H.at).concat(here());
       keep();
     };
     history.go = go;

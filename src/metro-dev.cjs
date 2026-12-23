@@ -57,22 +57,40 @@ function phoneFile(filePath, moduleName, variant, sourceExts = ["ts", "tsx", "js
 
 const IMPORT = /(?:\bfrom|\bimport|\brequire\(|\bimport\()\s*["']([^"'\n]+)["']/g;
 const NATIVE_CALL = /\b(requireNativeModule|requireOptionalNativeModule|requireNativeView|requireNativeViewManager|requireNativeComponent|codegenNativeComponent|TurboModuleRegistry)\b/;
-/** What stops `file` from running in a browser: a native package it imports that has no stand-in, or a native call. */
-function nativeNeed(context, file, resolve, hasStandIn) {
-  const source = fs.readFileSync(file, "utf8").replace(/\b(?:import|export)\s+type\b[^;"']*["'][^"'\n]+["']/g, "");
+const TYPE_ONLY = /\b(?:import|export)\s+type\b[^;"']*["'][^"'\n]+["']|\btypeof\s+import\(\s*["'][^"'\n]+["']\s*\)|\bimport\(\s*["'][^"'\n]+["']\s*\)\s*\.(?!then\b|catch\b|finally\b)/g;
+/**
+ * What stops `file` from running in a browser: a native package without a stand-in, or a native call, in it or in the
+ * app files it imports. A file with a .web version of its own is left out, because the resolver decides about it alone.
+ */
+function nativeNeed(context, file, variant, resolve, hasStandIn, seen = new Set()) {
+  seen.add(file);
+  const source = fs.readFileSync(file, "utf8").replace(TYPE_ONLY, "");
   const call = NATIVE_CALL.exec(source);
   if (call) return call[1];
   for (const [, name] of source.matchAll(IMPORT)) {
-    if (/^[.#/]/.test(name) || facadeFor(name) || hasStandIn(name)) continue;
-    const pkg = name.split("/").slice(0, name.startsWith("@") ? 2 : 1).join("/");
+    if (facadeFor(name) || hasStandIn(name)) continue;
+    const local = /^[.#/]/.test(name);
     let found;
     try {
       found = resolve({ ...context, originModulePath: file }, name, "web");
     } catch {
+      if (local) continue; // it only has files for a phone, or none
       return name;
     }
-    const at = found.filePath ? found.filePath.lastIndexOf(path.join("node_modules", pkg) + path.sep) : -1;
-    if (at >= 0 && needsNative(pkg, found.filePath.slice(0, at + path.join("node_modules", pkg).length))) return name;
+    if (found.type !== "sourceFile") continue;
+    if (inPackages(found.filePath)) {
+      const pkg = name.split("/").slice(0, name.startsWith("@") ? 2 : 1).join("/");
+      const folder = path.join("node_modules", pkg);
+      const at = found.filePath.lastIndexOf(folder + path.sep);
+      if (at >= 0 && needsNative(pkg, found.filePath.slice(0, at + folder.length))) return name;
+      continue;
+    }
+    if (!/\.[cm]?[jt]sx?$/.test(found.filePath) || !path.isAbsolute(found.filePath)) continue;
+    const phone = phoneFile(found.filePath, name, variant, context.sourceExts);
+    if (phone && /\.web\.\w+$/.test(found.filePath)) continue;
+    const next = phone || found.filePath;
+    const need = seen.has(next) ? null : nativeNeed(context, next, variant, resolve, hasStandIn, seen);
+    if (need) return need;
   }
   return null;
 }
@@ -129,7 +147,7 @@ function resolveForDevice(context, moduleName, platform, resolve, hasStandIn = (
   if (!file) return found;
   // An app often has a .web file because the phone's one cannot run in a browser.
   if (/\.web\.\w+$/.test(found.filePath)) {
-    const need = nativeNeed(context, file, resolve, hasStandIn);
+    const need = nativeNeed(context, file, variant, resolve, hasStandIn);
     if (need) {
       tell(`Imitor shows ${path.basename(found.filePath)} instead of ${path.basename(file)}, which needs ${need} (native code). A stand-in for it in imitor.config.json changes that.`);
       return found;

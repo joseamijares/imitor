@@ -107,10 +107,14 @@ test("rewrite: Unistyles gets the frame's insets, and hears when they change", (
 test("resolver: platform files and React Native's platform parts, for the app's own files and only in a frame's bundle", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "imitor-resolve-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const f of ["icon.tsx", "icon.ios.tsx", "map.web.tsx", "map.native.tsx", "plain.tsx", "only.ios.tsx", "both.ios.tsx", "both.ios.js", "both.native.tsx", "menu.tsx", "menu.web.tsx", "order.ts", "order.ios.js", "order.web.tsx", "photo.web.tsx", "stats.web.tsx", "module.web.tsx"]) fs.writeFileSync(path.join(root, f), "");
+  for (const f of ["icon.tsx", "icon.ios.tsx", "map.web.tsx", "map.native.tsx", "plain.tsx", "only.ios.tsx", "both.ios.tsx", "both.ios.js", "both.native.tsx", "menu.tsx", "menu.web.tsx", "order.ts", "order.ios.js", "order.web.tsx", "photo.web.tsx", "stats.web.tsx", "module.web.tsx", "deep.web.tsx", "loop.web.tsx"]) fs.writeFileSync(path.join(root, f), "");
   fs.mkdirSync(path.join(root, "node_modules/leaf-map/ios"), { recursive: true });
   fs.writeFileSync(path.join(root, "photo.tsx"), 'import Map from "leaf-map";');
-  fs.writeFileSync(path.join(root, "stats.tsx"), 'import type { Region } from "leaf-map";');
+  fs.writeFileSync(path.join(root, "stats.tsx"), 'import type { Region } from "leaf-map"; type Area = import("leaf-map").Area;');
+  fs.writeFileSync(path.join(root, "deep.tsx"), 'import Screen from "./screen";');
+  fs.writeFileSync(path.join(root, "screen.tsx"), 'const Map = () => import("leaf-map").then((m) => m.default);');
+  fs.writeFileSync(path.join(root, "loop.tsx"), 'import "./loop-b"; import "./photo";');
+  fs.writeFileSync(path.join(root, "loop-b.tsx"), 'import "./loop-b"; import "./plain";');
   fs.writeFileSync(path.join(root, "module.tsx"), 'export default requireNativeModule("Leaf");');
   const resolve = (_context, name, platform) => {
     if (name === "leaf-map") return { type: "sourceFile", filePath: path.join(root, "node_modules/leaf-map/index.js") };
@@ -137,6 +141,8 @@ test("resolver: platform files and React Native's platform parts, for the app's 
   assert.match(warned.mock.calls[0].arguments[0], /photo\.web\.tsx instead of photo\.tsx, which needs leaf-map/);
   assert.equal(file("./photo", "ios", { hasStandIn: (name) => name === "leaf-map" }), "photo.tsx");
   assert.equal(file("./stats", "ios"), "stats.tsx", "a type is not a need");
+  assert.equal(file("./deep", "ios"), "deep.web.tsx", "through another file of the app");
+  assert.equal(file("./loop", "ios"), "loop.tsx", "photo has a .web file of its own");
   assert.equal(file("./module", "ios"), "module.web.tsx");
 
   assert.match(ask("react-native", "ios"), /shims[\\/]dev[\\/]react-native\.js$/);
@@ -183,6 +189,8 @@ test("dev-expo.cjs: listens on this computer only, and skips server rendering un
   assert.equal(run("server").output, "single");
   write("app/plants/[id].tsx", "export async function loader() {}");
   assert.equal(run("server").output, "server", "a data loader");
+  write("app/plants/[id].tsx", 'export { default, loader } from "../../screens/plant";');
+  assert.equal(run("server").output, "server", "a loader from another file");
   write("app/plants/[id].tsx", "export default () => null;");
   write("app/api/water+api.ts", "export function GET() {}");
   assert.equal(run("server").output, "server", "an API route");
@@ -285,7 +293,7 @@ const ROUTER = `
 const root = document.getElementById("root"), where = document.createElement("p");
 const say = () => { where.textContent = "at " + location.pathname + " state " + (history.state && history.state.id) + " of " + history.length; };
 root.append(where);
-for (const [name, act] of [["Push", () => { history.pushState({ id: history.length }, "", "/plant-" + history.length); say(); }], ["Modal", () => {
+for (const [name, act] of [["Push", () => { history.pushState({ id: history.length }, "", "/plant-" + history.length); say(); history.state.id = "changed"; }], ["Modal", () => {
   const modal = document.createElement("div"); modal.setAttribute("aria-modal", "true"); modal.textContent = "modal open"; document.body.append(modal);
   const close = (e) => { if (e.key === "Escape") { modal.remove(); document.removeEventListener("keyup", close); } }; document.addEventListener("keyup", close);
 }]]) { const b = document.createElement("button"); b.textContent = name; b.onclick = act; root.append(b); }
