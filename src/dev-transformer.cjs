@@ -6,11 +6,22 @@ const fs = require("fs");
 const upstream = () => require(process.env.IMITOR_BABEL_TRANSFORMER);
 const FONT = "var(--imitor-system-font)";
 
+// Expo Router's own checks for the platform, in the parts a frame draws as the phone does.
+const ROUTER_PARTS = /[\\/]expo-router[\\/]build[\\/](?:SafeAreaProvider\.js$|native-tabs[\\/]|react-navigation[\\/]elements[\\/])/;
+const UNISTYLES_WEB = /[\\/]react-native-unistyles[\\/](?:src|lib[\\/]\w+)[\\/]web[\\/](runtime|listener)\.\w+$/;
+const EXPO_OS = /(?<!["'`])\bprocess\.env\.EXPO_OS\b(?!["'`])/g; // not the name in quotes
+
 function rewrite(src, filename) {
   let out = src;
-  // No quotes in the replacement: it can land inside a string literal.
-  if (!/(^|[\\/])node_modules[\\/]/.test(filename) && out.includes("process.env.EXPO_OS")) {
-    out = out.replace(/\bprocess\.env\.EXPO_OS\b/g, "globalThis.__imitorOS");
+  if ((!/(^|[\\/])node_modules[\\/]/.test(filename) || ROUTER_PARTS.test(filename)) && out.includes("process.env.EXPO_OS")) {
+    out = out.replace(EXPO_OS, "globalThis.__imitorOS");
+  }
+  // Unistyles answers zero for the insets on the web, and only announces a new window size.
+  const unistyles = UNISTYLES_WEB.exec(filename);
+  if (unistyles && unistyles[1] === "runtime") {
+    out = out.replace(/(get insets\(\)\s*\{\s*return )(\{[^{}]*\})/, "$1(globalThis.__imitorDevice ? globalThis.__imitorDevice.unistylesInsets() : $2)");
+  } else if (unistyles) {
+    out = out.replace(/(['"]resize['"],\s*\(\)\s*=>\s*)this\.emitChange\(([\w.]*)Dimensions\)/, "$1[$2Dimensions, $2Insets, $2Ime].forEach((d) => this.emitChange(d))");
   }
   // A page cannot set env(safe-area-inset-*), so the insets are read from custom properties the frame sets instead.
   // React Native Web and react-native-safe-area-context join the function name and the argument at run time.

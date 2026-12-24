@@ -90,7 +90,6 @@ const ToastAndroid = {
   showWithGravityAndOffset: (message, duration) => ToastAndroid.show(message, duration),
 };
 
-// As in React Native: mounted <StatusBar>s and pushed entries stack over the values set by calls, the newest winning.
 let statusBase = { barStyle: "default", hidden: false };
 let statusStack = [];
 const given = ({ barStyle, hidden }) => ({ ...(barStyle ? { barStyle } : {}), ...(hidden === undefined || hidden === null ? {} : { hidden }) });
