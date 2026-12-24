@@ -1,0 +1,82 @@
+name: PR-Agent Fallback Review
+on:
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open PR number to check for CodeRabbit throttling
+        type: string
+        required: true
+      expected_sha:
+        description: Skip if the head changed
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  statuses: read
+  checks: read
+  pull-requests: write
+
+jobs:
+  review:
+    name: PR-Agent fallback review
+    if: >-
+      !github.event.repository.private && vars.PR_AGENT_ENABLED == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.issue.pull_request != null && github.event.issue.state == 'open' &&
+       github.event.comment.user.login == 'coderabbitai[bot]' &&
+       (contains(github.event.comment.body, 'rate limited by coderabbit.ai') ||
+        contains(github.event.comment.body, 'Review limit reached')) &&
+       !contains(github.event.comment.body, 'auto-generated reply by CodeRabbit')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Filter before taking the group so unrelated events cannot displace real work.
+    concurrency:
+      group: pr-agent-fallback-${{ inputs.pr || github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Check current head, CodeRabbit and previous attempts
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          # Only the workflow revision on main is trusted. Never run PR code.
+          for script in route job route.test; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/.github/pr-review/$script.mjs?ref=$GITHUB_SHA" \
+              -H 'Accept: application/vnd.github.raw+json' > "$script.mjs"
+          done
+          node --test route.test.mjs
+          node job.mjs
+
+      - name: Set up uv
+        if: steps.plan.outputs.plan != '[]'
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+          tool-dir: ${{ runner.temp }}/uv-tools
+          tool-bin-dir: ${{ runner.temp }}/uv-bin
+
+      - name: Review the pinned diff and update one comment
+        if: steps.plan.outputs.plan != '[]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ steps.plan.outputs.plan }}
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/uv-python
+          PR_AGENT_SRC: git+https://github.com/The-PR-Agent/pr-agent@e673a02076ce09a4726c3d0c3cc85780e59ca52b
+          OPENROUTER__KEY: ${{ secrets.PR_AGENT_OPENROUTER_KEY }}
+          CONFIG__MODEL: openrouter/deepseek/deepseek-v4.1-flash-1017
+          CONFIG__FALLBACK_MODELS: '[]'
+          CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: 'false'
+          CONFIG__NUM_RETRIES: '2'
+          CONFIG__MAX_MODEL_TOKENS: '64000'
+          CONFIG__CUSTOM_MODEL_MAX_TOKENS: '64000'
+          OPENROUTER__REASONING_EFFORT: none
+          OPENROUTER__MAX_TOKENS: '16000'
+          PR_REVIEWER__NUM_MAX_FINDINGS: '10'
+        run: node "$RUNNER_TEMP/job.mjs"
